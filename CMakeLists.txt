@@ -21,6 +21,7 @@ option (PBRT_BUILD_NATIVE_EXECUTABLE "Build executable optimized for CPU archite
 option (PBRT_DBG_LOGGING "Enable (very verbose!) debug logging" OFF)
 option (PBRT_NVTX "Insert NVTX annotations for NVIDIA Profiling and Debugging Tools" OFF)
 option (PBRT_NVML "Use NVML for GPU performance measurement" OFF)
+option (PBRT_USE_KOKKOS "Build and link Kokkos, the alternative to the OptiX GPU path. Configure Kokkos itself with its own options, e.g. -DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON" OFF)
 option (PBRT_USE_PREGENERATED_RGB_TO_SPECTRUM_TABLES "Use pregenerated rgbspectrum_*.cpp files rather than running rgb2spec_opt to generate them at build time" OFF)
 set (PBRT_OPTIX_PATH $ENV{PBRT_OPTIX_PATH} CACHE PATH "Path to OptiX SDK")
 set (PBRT_GPU_SHADER_MODEL "" CACHE STRING "")
@@ -96,6 +97,9 @@ if (PBRT_FLOAT_AS_DOUBLE)
 endif ()
 if (PBRT_DBG_LOGGING)
   list (APPEND PBRT_DEFINITIONS "PBRT_DBG_LOGGING")
+endif ()
+if (PBRT_USE_KOKKOS)
+  list (APPEND PBRT_DEFINITIONS "PBRT_USE_KOKKOS")
 endif ()
 
 #######################################
@@ -888,6 +892,9 @@ endif ()
 target_compile_options (pbrt_lib PUBLIC ${PBRT_CXX_FLAGS})
 
 target_link_libraries (pbrt_lib PRIVATE OpenEXR::OpenEXR pbrt_warnings pbrt_opt $<$<BOOL:PBRT_CUDA_ENABLED>:cuda_build_configuration>)
+if (PBRT_USE_KOKKOS)
+  target_link_libraries (pbrt_lib PUBLIC Kokkos::kokkos)
+endif ()
 
 add_sanitizers (pbrt_lib)
 

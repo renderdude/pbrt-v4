@@ -128,3 +128,23 @@ add_subdirectory (glad)
 
 set_property (TARGET glfw PROPERTY FOLDER "ext")
 set_property (TARGET glad PROPERTY FOLDER "ext")
+
+###########################################################################
+# kokkos
+
+if (PBRT_USE_KOKKOS)
+    # Kokkos is configured through its own Kokkos_* cache variables (Kokkos_ENABLE_CUDA,
+    # Kokkos_ARCH_*, ...); pass them on the cmake command line and they apply as-is.
+    # We only set what pbrt needs: no tests or examples, and the Threads host backend
+    # unless the user chose a host parallel backend themselves. The default is a
+    # non-forced cache entry so that it persists across reconfigures and a user's
+    # -DKokkos_ENABLE_THREADS=OFF (or -DKokkos_ENABLE_OPENMP=ON) still wins.
+    set (Kokkos_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set (Kokkos_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+    if (NOT DEFINED Kokkos_ENABLE_THREADS AND NOT DEFINED Kokkos_ENABLE_OPENMP
+        AND NOT DEFINED Kokkos_ENABLE_HPX)
+        set (Kokkos_ENABLE_THREADS ON CACHE BOOL "Kokkos Threads host backend")
+    endif ()
+
+    add_subdirectory (kokkos)
+endif ()
