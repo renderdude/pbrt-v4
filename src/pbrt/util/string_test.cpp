@@ -15,7 +15,8 @@ TEST(Unicode, BasicNormalization) {
     // "Amélie" two ways, via https://en.wikipedia.org/wiki/Unicode_equivalence
     std::u16string nfc16(u"\u0041\u006d\u00e9\u006c\u0069\u0065");
     std::u16string nfd16(u"\u0041\u006d\u0065\u0301\u006c\u0069\u0065");
-    EXPECT_NE(nfc16, nfd16);
+    // gtest cannot print std::u16string in C++20 (operator<< for char16_t is deleted)
+    EXPECT_TRUE(nfc16 != nfd16);
 
     std::string nfc8 = UTF8FromUTF16(nfc16);
     std::string nfd8 = UTF8FromUTF16(nfd16);
