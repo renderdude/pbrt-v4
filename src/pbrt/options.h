@@ -44,6 +44,7 @@ struct PBRTOptions : BasicPBRTOptions {
     bool printStatistics = false;
     pstd::optional<int> pixelSamples;
     pstd::optional<int> gpuDevice;
+    bool useKokkos = false;
     bool quickRender = false;
     bool upgrade = false;
     std::string imageFile;

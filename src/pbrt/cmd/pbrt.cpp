@@ -56,7 +56,13 @@ Rendering options:
 #endif
             R"(
   --help                        Print this help text.
-  --interactive                 Enable interactive rendering mode.
+  --interactive                 Enable interactive rendering mode.)"
+#ifdef PBRT_USE_KOKKOS
+            R"(
+  --kokkos                      Run the wavefront integrator on Kokkos. Implies
+                                --wavefront. (Default: disabled))"
+#endif
+            R"(
   --mse-reference-image         Filename for reference image to use for MSE computation.
   --mse-reference-out           File to write MSE error vs spp results.
   --nthreads <num>              Use specified number of threads for rendering.
@@ -161,6 +167,9 @@ int main(int argc, char *argv[]) {
             ParseArg(&iter, args.end(), "gpu", &options.useGPU, onError) ||
             ParseArg(&iter, args.end(), "gpu-device", &options.gpuDevice, onError) ||
 #endif
+#ifdef PBRT_USE_KOKKOS
+            ParseArg(&iter, args.end(), "kokkos", &options.useKokkos, onError) ||
+#endif
             ParseArg(&iter, args.end(), "debugstart", &options.debugStart, onError) ||
             ParseArg(&iter, args.end(), "disable-image-textures",
                      &options.disableImageTextures, onError) ||
@@ -253,6 +262,21 @@ int main(int argc, char *argv[]) {
     if (options.pixelMaterial && options.wavefront) {
         Warning("Disabling --wavefront since --pixelmaterial was specified.");
         options.wavefront = false;
+    }
+
+    if (options.useKokkos) {
+        if (options.useGPU)
+            ErrorExit("--kokkos and --gpu are alternative GPU paths; specify only one.");
+        if (options.pixelMaterial) {
+            Warning("Disabling --kokkos since --pixelmaterial was specified.");
+            options.useKokkos = false;
+        } else if (format || toPly || options.upgrade) {
+            // These modes only parse and print; they never render.
+            options.useKokkos = false;
+        } else {
+            // Kokkos is only used by the wavefront integrator.
+            options.wavefront = true;
+        }
     }
 
     if (options.interactive && !(options.useGPU || options.wavefront))

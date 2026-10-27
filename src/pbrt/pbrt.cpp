@@ -22,6 +22,10 @@
 #include <pbrt/util/spectrum.h>
 #include <pbrt/util/stats.h>
 
+#ifdef PBRT_USE_KOKKOS
+#include <Kokkos_Core.hpp>
+#endif  // PBRT_USE_KOKKOS
+
 #include <ImfThreading.h>
 
 #include <stdlib.h>
@@ -90,6 +94,17 @@ void InitPBRT(const PBRTOptions &opt) {
     ParallelInit(nThreads);  // Threads must be launched before the
                              // profiler is initialized.
 
+    if (Options->useKokkos) {
+#ifdef PBRT_USE_KOKKOS
+        Kokkos::InitializationSettings settings;
+        // Match pbrt's own thread count; a no-op for backends without host threads.
+        settings.set_num_threads(nThreads);
+        Kokkos::initialize(settings);
+#else
+        LOG_FATAL("Options::useKokkos set with non-Kokkos build");
+#endif
+    }
+
     if (Options->useGPU) {
 #ifdef PBRT_BUILD_GPU_RENDERER
         GPUInit();
@@ -149,6 +164,11 @@ void CleanupPBRT() {
         DisconnectFromDisplayServer();
 
     // API Cleanup
+#ifdef PBRT_USE_KOKKOS
+    if (Options->useKokkos)
+        Kokkos::finalize();
+#endif  // PBRT_USE_KOKKOS
+
     ParallelCleanup();
 
     ShutdownLogging();
