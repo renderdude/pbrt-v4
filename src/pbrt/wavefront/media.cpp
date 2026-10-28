@@ -106,7 +106,7 @@ void WavefrontPathIntegrator::SampleMediumInteraction(int wavefrontDepth) {
                         r_u *= T_maj * mp.sigma_s / pr;
 
                         // Enqueue medium scattering work.
-                        auto enqueue = [=, this](auto ptr) {
+                        auto enqueue = [PBRT_LAMBDA_CAPTURE_THIS](auto ptr) {
                             using PhaseFunction = typename std::remove_const_t<
                                 std::remove_reference_t<decltype(*ptr)>>;
                             mediumScatterQueue->Push(MediumScatterWorkItem<PhaseFunction>{

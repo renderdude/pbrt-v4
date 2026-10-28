@@ -39,10 +39,18 @@
 #define PBRT_GPU
 #endif
 
+// Capture list for lambdas that use members of *this*: C++20 deprecates the
+// implicit capture of *this* by [=] and C++17 does not allow naming it there.
+#if (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L) || __cplusplus >= 202002L
+#define PBRT_LAMBDA_CAPTURE_THIS =, this
+#else
+#define PBRT_LAMBDA_CAPTURE_THIS =
+#endif
+
 #ifdef PBRT_IS_WINDOWS
 #define PBRT_CPU_GPU_LAMBDA(...) [ =, *this ] PBRT_CPU_GPU(__VA_ARGS__) mutable
 #else
-#define PBRT_CPU_GPU_LAMBDA(...) [ =, this ] PBRT_CPU_GPU(__VA_ARGS__)
+#define PBRT_CPU_GPU_LAMBDA(...) [PBRT_LAMBDA_CAPTURE_THIS] PBRT_CPU_GPU(__VA_ARGS__)
 #endif
 
 // Define Cache Line Size Constant
