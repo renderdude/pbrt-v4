@@ -4,7 +4,7 @@ cmake_minimum_required (VERSION 3.12)
 
 project (PBRT-V4 LANGUAGES CXX C)
 
-set (CMAKE_CXX_STANDARD 20)
+set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if (NOT DEFINED PBRT_SOURCE_CODE)
@@ -100,6 +100,11 @@ if (PBRT_DBG_LOGGING)
 endif ()
 if (PBRT_USE_KOKKOS)
   list (APPEND PBRT_DEFINITIONS "PBRT_USE_KOKKOS")
+  # Kokkos requires C++20 and its own CMake files require CMake 3.22.
+  if (CMAKE_VERSION VERSION_LESS 3.22)
+    message (FATAL_ERROR "PBRT_USE_KOKKOS requires CMake 3.22 or newer (found ${CMAKE_VERSION}).")
+  endif ()
+  set (CMAKE_CXX_STANDARD 20)
 endif ()
 
 #######################################
@@ -189,7 +194,7 @@ of CUDA installed, please update your PATH.")
     # This seems to be necessary starting with 3.17.1, but gives an error
     # about 17 being an unsupported version earlier...
     if (${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.17.0")
-        set (CMAKE_CUDA_STANDARD 20)
+        set (CMAKE_CUDA_STANDARD ${CMAKE_CXX_STANDARD})
     endif ()
 
     # https://github.com/VIAME/VIAME/blob/aa6c5f56a898b08e4da102c400b453e23952199c/CMakeLists.txt#L291
@@ -246,7 +251,7 @@ of CUDA installed, please update your PATH.")
         target_compile_options (
             cuda_build_configuration
             INTERFACE
-                "$<$<COMPILE_LANGUAGE:CUDA>:--std=c++20;--use_fast_math;--expt-relaxed-constexpr;--extended-lambda;--forward-unknown-to-host-compiler>"
+                "$<$<COMPILE_LANGUAGE:CUDA>:--std=c++${CMAKE_CXX_STANDARD};--use_fast_math;--expt-relaxed-constexpr;--extended-lambda;--forward-unknown-to-host-compiler>"
                 # The "$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>" part is to not add debugging symbols when generating PTX files for OptiX; see https://github.com/mmp/pbrt-v4/issues/69#issuecomment-715499748.
                 "$<$<COMPILE_LANGUAGE:CUDA>:$<IF:$<AND:$<CONFIG:Debug>,$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>>,-G;-g,-lineinfo;-maxrregcount;128>>"
         )
@@ -385,7 +390,7 @@ if (COMPILER_SUPPORTS_MARCH_NATIVE AND PBRT_BUILD_NATIVE_EXECUTABLE)
 endif ()
 
 if (CMAKE_CXX_COMPILER_ID STREQUAL "Intel")
-  list (APPEND PBRT_CXX_FLAGS "-std=c++20")
+  list (APPEND PBRT_CXX_FLAGS "-std=c++${CMAKE_CXX_STANDARD}")
 
   find_program (XIAR xiar)
   if (XIAR)

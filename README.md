@@ -124,7 +124,8 @@ release build is the default; provide `-DCMAKE_BUILD_TYPE=Debug` to cmake
 for a debug build.
 
 pbrt should build on any system that has C++ compiler with support for
-C++17; we have verified that it builds on Ubuntu 20.04, MacOS 10.14, and
+C++17 (C++20 when built with `-DPBRT_USE_KOKKOS=ON`, which also needs
+CMake 3.22 or newer); we have verified that it builds on Ubuntu 20.04, MacOS 10.14, and
 Windows 10.  We welcome PRs that fix any issues that prevent it from
 building on other systems.
 
