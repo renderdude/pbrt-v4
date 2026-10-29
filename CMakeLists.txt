@@ -1128,6 +1128,18 @@ add_sanitizers (pbrt_test)
 
 add_test (pbrt_unit_test pbrt_test)
 
+if (PBRT_USE_KOKKOS)
+  # Render a tiny scene with --kokkos and check that the image is written.
+  set (PBRT_KOKKOS_SMOKE_IMAGE ${CMAKE_CURRENT_BINARY_DIR}/kokkos_smoke.exr)
+  add_test (NAME pbrt_kokkos_smoke
+            COMMAND ${CMAKE_COMMAND}
+                -DPBRT=$<TARGET_FILE:pbrt_exe>
+                -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_smoke.pbrt
+                -DIMAGE=${PBRT_KOKKOS_SMOKE_IMAGE}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_smoke.cmake)
+  set_tests_properties (pbrt_kokkos_smoke PROPERTIES TIMEOUT 120)
+endif ()
+
 set_property (TARGET pbrt_test PROPERTY FOLDER "cmd")
 
 ###############################

@@ -1,0 +1,9 @@
+# Tiny scene for the pbrt_kokkos_smoke test: a sphere under a point light.
+LookAt 0 0 5  0 0 0  0 1 0
+Camera "perspective" "float fov" [ 40 ]
+Film "rgb" "integer xresolution" [ 16 ] "integer yresolution" [ 16 ]
+Sampler "halton" "integer pixelsamples" [ 1 ]
+WorldBegin
+LightSource "point" "rgb I" [ 20 20 20 ] "point3 from" [ 2 2 4 ]
+Material "diffuse"
+Shape "sphere" "float radius" [ 1 ]

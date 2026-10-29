@@ -137,8 +137,11 @@ if (PBRT_USE_KOKKOS)
     # Kokkos_ARCH_*, ...); pass them on the cmake command line and they apply as-is.
     # We only set what pbrt needs: no tests or examples, and the Threads host backend
     # unless the user chose a host parallel backend themselves. The default is a
-    # non-forced cache entry so that it persists across reconfigures and a user's
-    # -DKokkos_ENABLE_THREADS=OFF (or -DKokkos_ENABLE_OPENMP=ON) still wins.
+    # non-forced cache entry so that it persists across reconfigures. A user's
+    # -DKokkos_ENABLE_THREADS=OFF (or -DKokkos_ENABLE_OPENMP=ON) on the first configure
+    # wins. Changing the host backend in an existing build directory needs both sides
+    # explicit (e.g. -DKokkos_ENABLE_THREADS=OFF -DKokkos_ENABLE_OPENMP=ON); with only
+    # the new one Kokkos stops with "Multiple host parallel execution spaces".
     set (Kokkos_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
     set (Kokkos_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
     if (NOT DEFINED Kokkos_ENABLE_THREADS AND NOT DEFINED Kokkos_ENABLE_OPENMP
