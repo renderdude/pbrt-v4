@@ -400,6 +400,7 @@ Float WavefrontPathIntegrator::Render() {
                     GenerateRaySamples(wavefrontDepth, sampleIndex);
 
                     // Find closest intersections along active rays
+                    WaitForKernels();
                     aggregate->IntersectClosest(
                                                 maxQueueSize, CurrentRayQueue(wavefrontDepth), escapedRayQueue,
                                                 hitAreaLightQueue, basicEvalMaterialQueue, universalEvalMaterialQueue,
@@ -484,6 +485,8 @@ Float WavefrontPathIntegrator::Render() {
     if (Options->useGPU)
         GPUWait();
 #endif  // PBRT_BUILD_GPU_RENDERER
+    // Make sure all kernels have finished before the host reads their results.
+    WaitForKernels();
     Float seconds = timer.ElapsedSeconds();
 
     // Shut down display server thread, if active
@@ -573,6 +576,7 @@ void WavefrontPathIntegrator::HandleEmissiveIntersection() {
 }
 
 void WavefrontPathIntegrator::TraceShadowRays(int wavefrontDepth) {
+    WaitForKernels();
     if (haveMedia)
         aggregate->IntersectShadowTr(maxQueueSize, shadowRayQueue, &pixelSampleState);
     else
@@ -770,6 +774,8 @@ void WavefrontPathIntegrator::UpdateFramebufferFromFilm(Bounds2i pixelBounds,
             Point2i p(index % resolution.x, index / resolution.x);
             rgb[index] = exposure * film.GetPixelRGB(p + film.PixelBounds().pMin);
         });
+    // The caller hands _rgb_ to the display right away.
+    WaitForKernels();
 }
 
 }  // namespace pbrt

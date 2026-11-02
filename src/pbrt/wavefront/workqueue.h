@@ -13,6 +13,7 @@
 #endif  // PBRT_BUILD_GPU_RENDERER
 #include <pbrt/util/parallel.h>
 #include <pbrt/util/pstd.h>
+#include <pbrt/wavefront/kokkos_launch.h>
 
 #include <atomic>
 #include <utility>
@@ -130,8 +131,21 @@ void ForAllQueued(const char *desc, const WorkQueue<WorkItem> *q, int maxQueued,
         LOG_FATAL("Options->useGPU was set without PBRT_BUILD_GPU_RENDERER enabled");
 #endif
 
+    } else if (Options->useKokkos) {
+#ifdef PBRT_USE_KOKKOS
+        // As for the GPU: launch for the maximum queue size and test _q_'s size
+        // in the kernel, so the host never reads it between launches.
+        KokkosParallelFor(desc, maxQueued, [=](int index) mutable {
+            if (index >= q->Size())
+                return;
+            func((*q)[index]);
+        });
+#else
+        LOG_FATAL("Options->useKokkos was set without PBRT_USE_KOKKOS enabled");
+#endif
     } else {
         // Process _q_ using _func_ with CPU threads
+        LOG_VERBOSE("CPU launch: %s", desc);
         ParallelFor(0, q->Size(), [&](int index) { func((*q)[index]); });
     }
 }

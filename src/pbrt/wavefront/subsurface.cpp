@@ -41,6 +41,7 @@ void WavefrontPathIntegrator::SampleSubsurface(int wavefrontDepth) {
                                              w.mediumInterface, w.etaScale, w.pixelIndex);
         });
 
+    WaitForKernels();
     aggregate->IntersectOneRandom(maxQueueSize, subsurfaceScatterQueue);
 
     ForAllQueued(

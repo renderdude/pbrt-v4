@@ -20,6 +20,7 @@
 #include <pbrt/options.h>
 #include <pbrt/util/parallel.h>
 #include <pbrt/util/pstd.h>
+#include <pbrt/wavefront/kokkos_launch.h>
 #include <pbrt/wavefront/workitems.h>
 #include <pbrt/wavefront/workqueue.h>
 
@@ -96,8 +97,16 @@ class WavefrontPathIntegrator {
 #else
             LOG_FATAL("Options->useGPU was set without PBRT_BUILD_GPU_RENDERER enabled");
 #endif
-        else
+        else if (Options->useKokkos)
+#ifdef PBRT_USE_KOKKOS
+            KokkosParallelFor(description, nItems, func);
+#else
+            LOG_FATAL("Options->useKokkos was set without PBRT_USE_KOKKOS enabled");
+#endif
+        else {
+            LOG_VERBOSE("CPU launch: %s", description);
             pbrt::ParallelFor(0, nItems, func);
+        }
     }
 
     template <typename F>
@@ -108,9 +117,22 @@ class WavefrontPathIntegrator {
 #else
             LOG_FATAL("Options->useGPU was set without PBRT_BUILD_GPU_RENDERER enabled");
 #endif
-        else
+        else if (Options->useKokkos)
+#ifdef PBRT_USE_KOKKOS
+            KokkosParallelFor(description, 1, [=](int) mutable { func(); });
+#else
+            LOG_FATAL("Options->useKokkos was set without PBRT_USE_KOKKOS enabled");
+#endif
+        else {
+            LOG_VERBOSE("CPU launch: %s", description);
             func();
+        }
     }
+
+    // Wait until all launched kernels have finished, so that the host can read
+    // what they wrote (e.g. queue sizes). Only needed where launches are
+    // asynchronous with respect to the host.
+    void WaitForKernels() { KokkosFence(); }
 
     RayQueue *CurrentRayQueue(int wavefrontDepth) {
         return rayQueues[wavefrontDepth & 1];
