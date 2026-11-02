@@ -3,16 +3,24 @@
 # IMAGE (expected output file).
 #
 # KOKKOS_PRINT_CONFIGURATION makes Kokkos print "Kokkos Version" when it is
-# initialized, so a --kokkos that is parsed but ignored fails this test.
+# initialized, so a --kokkos that is parsed but ignored fails this test. The verbose
+# log names every kernel launch: wavefront kernels must go through Kokkos, not the
+# CPU thread pool.
 file (REMOVE ${IMAGE})
 set (ENV{KOKKOS_PRINT_CONFIGURATION} 1)
-execute_process (COMMAND ${PBRT} --kokkos --nthreads 2 --outfile ${IMAGE} ${SCENE}
+execute_process (COMMAND ${PBRT} --kokkos --nthreads 2 --log-level verbose --outfile ${IMAGE} ${SCENE}
                  RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if (NOT result EQUAL 0)
   message (FATAL_ERROR "pbrt --kokkos exited with ${result}\n${out}\n${err}")
 endif ()
 if (NOT "${out}${err}" MATCHES "Kokkos Version")
   message (FATAL_ERROR "pbrt --kokkos did not initialize Kokkos\n${out}\n${err}")
+endif ()
+if (NOT "${out}${err}" MATCHES "Kokkos launch: ")
+  message (FATAL_ERROR "pbrt --kokkos launched no kernel through Kokkos\n${out}\n${err}")
+endif ()
+if ("${out}${err}" MATCHES "CPU launch: ")
+  message (FATAL_ERROR "pbrt --kokkos launched a kernel on the CPU thread pool\n${out}\n${err}")
 endif ()
 if (NOT EXISTS ${IMAGE})
   message (FATAL_ERROR "pbrt --kokkos did not write ${IMAGE}")
