@@ -7,6 +7,7 @@
 #ifdef PBRT_BUILD_GPU_RENDERER
 #include <pbrt/gpu/memory.h>
 #endif  // PBRT_BUILD_GPU_RENDERER
+#include <pbrt/util/memory.h>
 #include <pbrt/wavefront/integrator.h>
 
 namespace pbrt {
@@ -35,8 +36,12 @@ void RenderWavefront(BasicScene &scene) {
 #endif
     } else
 #endif  // PBRT_BUILD_GPU_RENDERER
-        integrator =
-            new WavefrontPathIntegrator(pstd::pmr::get_default_resource(), scene);
+    {
+        // Kernels dereference the integrator, so it lives in kernel-accessible memory.
+        pstd::pmr::memory_resource *resource = KernelAccessibleResource();
+        Allocator alloc(resource);
+        integrator = alloc.new_object<WavefrontPathIntegrator>(resource, scene);
+    }
 
     ///////////////////////////////////////////////////////////////////////////
     // Render!

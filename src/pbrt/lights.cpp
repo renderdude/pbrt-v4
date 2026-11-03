@@ -87,7 +87,7 @@ const DenselySampledSpectrum *LightBase::LookupSpectrum(Spectrum s) {
 #ifdef PBRT_BUILD_GPU_RENDERER
             Options->useGPU ? Allocator(&CUDATrackedMemoryResource::singleton) :
 #endif
-                            Allocator{});
+                            Allocator(KernelAccessibleResource()));
     mutex.unlock();
 
     // Return unique _DenselySampledSpectrum_ from intern cache for _s_

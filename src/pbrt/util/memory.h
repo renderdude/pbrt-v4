@@ -152,6 +152,10 @@ class alignas(PBRT_L1_CACHE_LINE_SIZE) ScratchBuffer {
     std::list<std::pair<char *, size_t>> smallBuffers;
 };
 
+// Memory resource for data that kernels read through raw pointers: the default
+// resource, unless a device path that needs its own memory is active.
+pstd::pmr::memory_resource *KernelAccessibleResource();
+
 }  // namespace pbrt
 
 #endif  // PBRT_UTIL_MEMORY_H

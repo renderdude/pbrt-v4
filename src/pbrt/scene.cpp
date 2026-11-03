@@ -859,7 +859,7 @@ std::unique_ptr<Integrator> BasicScene::CreateIntegrator(
 
 BasicScene::BasicScene()
     : threadAllocators([]() {
-          pstd::pmr::memory_resource *baseResource = pstd::pmr::get_default_resource();
+          pstd::pmr::memory_resource *baseResource = KernelAccessibleResource();
 #ifdef PBRT_BUILD_GPU_RENDERER
           if (Options->useGPU)
               baseResource = &CUDATrackedMemoryResource::singleton;

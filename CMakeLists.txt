@@ -898,6 +898,7 @@ target_compile_options (pbrt_lib PUBLIC ${PBRT_CXX_FLAGS})
 
 target_link_libraries (pbrt_lib PRIVATE OpenEXR::OpenEXR pbrt_warnings pbrt_opt $<$<BOOL:PBRT_CUDA_ENABLED>:cuda_build_configuration>)
 if (PBRT_USE_KOKKOS)
+  target_sources (pbrt_lib PRIVATE src/pbrt/kokkos/memory.cpp src/pbrt/kokkos/memory.h)
   target_link_libraries (pbrt_lib PUBLIC Kokkos::kokkos)
 endif ()
 
@@ -1116,6 +1117,10 @@ set (PBRT_TEST_SOURCE
   src/pbrt/util/transform_test.cpp
   src/pbrt/util/vecmath_test.cpp
   )
+
+if (PBRT_USE_KOKKOS)
+  list (APPEND PBRT_TEST_SOURCE src/pbrt/kokkos/memory_test.cpp)
+endif ()
 
 add_executable (pbrt_test src/pbrt/cmd/pbrt_test.cpp ${PBRT_TEST_SOURCE})
 

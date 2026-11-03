@@ -127,14 +127,15 @@ void InitPBRT(const PBRTOptions &opt) {
         LOG_FATAL("Options::useGPU set with non-GPU build");
 #endif
     } else {
-        ColorEncoding::Init(Allocator{});
+        Allocator alloc(KernelAccessibleResource());
+        ColorEncoding::Init(alloc);
         // Before RGBColorSpace::Init!
-        Spectra::Init(Allocator{});
-        RGBToSpectrumTable::Init(Allocator{});
+        Spectra::Init(alloc);
+        RGBToSpectrumTable::Init(alloc);
 
-        RGBColorSpace::Init(Allocator{});
-        Triangle::Init({});
-        BilinearPatch::Init({});
+        RGBColorSpace::Init(alloc);
+        Triangle::Init(alloc);
+        BilinearPatch::Init(alloc);
     }
 
     InitBufferCaches();

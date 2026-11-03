@@ -4,8 +4,12 @@
 
 #include <pbrt/util/memory.h>
 
+#include <pbrt/options.h>
 #include <pbrt/util/check.h>
 #include <pbrt/util/print.h>
+#ifdef PBRT_USE_KOKKOS
+#include <pbrt/kokkos/memory.h>
+#endif
 
 #include <cstdlib>
 #ifdef PBRT_HAVE_MALLOC_H
@@ -73,6 +77,14 @@ size_t GetCurrentRSS() {
     return rusage.ru_idrss;
     */
 #endif
+}
+
+pstd::pmr::memory_resource *KernelAccessibleResource() {
+#ifdef PBRT_USE_KOKKOS
+    if (Options->useKokkos)
+        return &KokkosMemoryResource::singleton;
+#endif
+    return pstd::pmr::get_default_resource();
 }
 
 }  // namespace pbrt
