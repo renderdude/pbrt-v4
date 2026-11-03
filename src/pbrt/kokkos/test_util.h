@@ -20,7 +20,11 @@ namespace pbrt {
 inline void EnsureKokkosInitialized() {
     static const bool initialized = [] {
         if (!Kokkos::is_initialized()) {
-            Kokkos::initialize();
+            // The Threads backend defaults to one thread; the tests need
+            // concurrency to mean anything.
+            Kokkos::InitializationSettings settings;
+            settings.set_num_threads(4);
+            Kokkos::initialize(settings);
             std::atexit([] {
                 if (Kokkos::is_initialized() && !Kokkos::is_finalized())
                     Kokkos::finalize();

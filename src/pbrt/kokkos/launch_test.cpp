@@ -11,8 +11,12 @@
 #include <pbrt/kokkos/memory.h>
 #include <pbrt/kokkos/test_util.h>
 #include <pbrt/wavefront/kokkos_launch.h>
+#include <pbrt/wavefront/workitems.h>
+#include <pbrt/wavefront/workqueue.h>
 
 #include <Kokkos_Core.hpp>
+
+#include <vector>
 
 using namespace pbrt;
 
@@ -55,6 +59,39 @@ TEST(KokkosLaunch, MacroAnnotatedLambdaInMember) {
     mr->deallocate(f->out, n * sizeof(int), 64);
     alloc.delete_object(f);
 
+}
+
+// Many kernel threads push into one queue: every push must get a distinct slot
+// and the final size must count all of them.
+TEST(KokkosWorkQueue, ConcurrentPushGetsDistinctSlots) {
+    EnsureKokkosInitialized();
+
+    constexpr int n = 1 << 16;
+    Allocator alloc(&KokkosMemoryResource::singleton);
+    WorkQueue<RayWorkItem> queue(n, alloc);
+    WorkQueue<RayWorkItem> *q = &queue;
+    EXPECT_EQ(0, q->Size());
+
+    KokkosParallelFor("push", n, KOKKOS_LAMBDA(int i) {
+        RayWorkItem w;
+        w.pixelIndex = i;
+        q->Push(w);
+    });
+    Kokkos::fence();
+
+    ASSERT_EQ(n, q->Size());
+    std::vector<char> seen(n, 0);
+    for (int i = 0; i < n; ++i) {
+        RayWorkItem stored = (*q)[i];
+        int pixel = stored.pixelIndex;
+        ASSERT_GE(pixel, 0);
+        ASSERT_LT(pixel, n);
+        ASSERT_EQ(0, seen[pixel]) << "pixel " << pixel << " stored twice";
+        seen[pixel] = 1;
+    }
+
+    q->Reset();
+    EXPECT_EQ(0, q->Size());
 }
 
 #endif  // PBRT_USE_KOKKOS

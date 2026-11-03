@@ -36,6 +36,13 @@
 
 #endif  // __CUDACC__
 
+// With Kokkos (and not the OptiX renderer, which keeps its own CUDA atomics), the
+// queue size is a plain int updated with Kokkos atomics, so the same code is valid
+// on host and device backends.
+#if defined(PBRT_USE_KOKKOS) && !defined(PBRT_BUILD_GPU_RENDERER)
+#define PBRT_WORKQUEUE_KOKKOS_ATOMICS
+#endif
+
 namespace pbrt {
 
 // WorkQueue Definition
@@ -47,7 +54,9 @@ class WorkQueue : public SOA<WorkItem> {
     WorkQueue(int n, Allocator alloc) : SOA<WorkItem>(n, alloc) {}
     WorkQueue &operator=(const WorkQueue &w) {
         SOA<WorkItem>::operator=(w);
-#if defined(PBRT_IS_GPU_CODE) && defined(PBRT_USE_LEGACY_CUDA_ATOMICS)
+#if defined(PBRT_WORKQUEUE_KOKKOS_ATOMICS)
+        size = w.size;
+#elif defined(PBRT_IS_GPU_CODE) && defined(PBRT_USE_LEGACY_CUDA_ATOMICS)
         size = w.size;
 #else
         size.store(w.size.load());
@@ -57,7 +66,9 @@ class WorkQueue : public SOA<WorkItem> {
 
     PBRT_CPU_GPU
     int Size() const {
-#ifdef PBRT_IS_GPU_CODE
+#if defined(PBRT_WORKQUEUE_KOKKOS_ATOMICS)
+        return Kokkos::atomic_load(&size);
+#elif defined(PBRT_IS_GPU_CODE)
 #ifdef PBRT_USE_LEGACY_CUDA_ATOMICS
         return size;
 #else
@@ -69,7 +80,9 @@ class WorkQueue : public SOA<WorkItem> {
     }
     PBRT_CPU_GPU
     void Reset() {
-#ifdef PBRT_IS_GPU_CODE
+#if defined(PBRT_WORKQUEUE_KOKKOS_ATOMICS)
+        Kokkos::atomic_store(&size, 0);
+#elif defined(PBRT_IS_GPU_CODE)
 #ifdef PBRT_USE_LEGACY_CUDA_ATOMICS
         size = 0;
 #else
@@ -91,7 +104,9 @@ class WorkQueue : public SOA<WorkItem> {
     // WorkQueue Protected Methods
     PBRT_CPU_GPU
     int AllocateEntry() {
-#ifdef PBRT_IS_GPU_CODE
+#if defined(PBRT_WORKQUEUE_KOKKOS_ATOMICS)
+        return Kokkos::atomic_fetch_add(&size, 1);
+#elif defined(PBRT_IS_GPU_CODE)
 #ifdef PBRT_USE_LEGACY_CUDA_ATOMICS
         return atomicAdd(&size, 1);
 #else
@@ -104,7 +119,9 @@ class WorkQueue : public SOA<WorkItem> {
 
   private:
     // WorkQueue Private Members
-#ifdef PBRT_IS_GPU_CODE
+#if defined(PBRT_WORKQUEUE_KOKKOS_ATOMICS)
+    int size = 0;
+#elif defined(PBRT_IS_GPU_CODE)
 #ifdef PBRT_USE_LEGACY_CUDA_ATOMICS
     int size = 0;
 #else
