@@ -9,6 +9,7 @@
 #ifdef PBRT_USE_KOKKOS
 
 #include <pbrt/kokkos/memory.h>
+#include <pbrt/kokkos/test_util.h>
 #include <pbrt/options.h>
 #include <pbrt/util/memory.h>
 
@@ -20,10 +21,7 @@
 using namespace pbrt;
 
 TEST(KokkosMemoryResource, AllocateAndUseInKernel) {
-    // pbrt_test does not use --kokkos, so Kokkos is not initialized yet.
-    bool initializedHere = !Kokkos::is_initialized();
-    if (initializedHere)
-        Kokkos::initialize();
+    EnsureKokkosInitialized();
 
     KokkosMemoryResource *mr = &KokkosMemoryResource::singleton;
     size_t before = mr->BytesAllocated();
@@ -56,8 +54,6 @@ TEST(KokkosMemoryResource, AllocateAndUseInKernel) {
     mr->deallocate(p, n * sizeof(int), 64);
     EXPECT_EQ(before, mr->BytesAllocated());
 
-    if (initializedHere)
-        Kokkos::finalize();
 }
 
 TEST(KokkosMemoryResource, KernelAccessibleResourceSelection) {

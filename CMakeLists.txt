@@ -1119,7 +1119,7 @@ set (PBRT_TEST_SOURCE
   )
 
 if (PBRT_USE_KOKKOS)
-  list (APPEND PBRT_TEST_SOURCE src/pbrt/kokkos/memory_test.cpp)
+  list (APPEND PBRT_TEST_SOURCE src/pbrt/kokkos/launch_test.cpp src/pbrt/kokkos/memory_test.cpp)
 endif ()
 
 add_executable (pbrt_test src/pbrt/cmd/pbrt_test.cpp ${PBRT_TEST_SOURCE})

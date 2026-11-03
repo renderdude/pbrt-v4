@@ -135,7 +135,7 @@ void ForAllQueued(const char *desc, const WorkQueue<WorkItem> *q, int maxQueued,
 #ifdef PBRT_USE_KOKKOS
         // As for the GPU: launch for the maximum queue size and test _q_'s size
         // in the kernel, so the host never reads it between launches.
-        KokkosParallelFor(desc, maxQueued, [=](int index) mutable {
+        KokkosParallelFor(desc, maxQueued, [=] PBRT_CPU_GPU(int index) mutable {
             if (index >= q->Size())
                 return;
             func((*q)[index]);

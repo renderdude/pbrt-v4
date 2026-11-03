@@ -33,6 +33,15 @@
 #else
 #define PBRT_CONST const
 #endif
+#elif defined(PBRT_USE_KOKKOS)
+// Kokkos supplies the annotations for whichever backend it was built for
+// (empty for host backends). Unlike the OptiX build, this does not define
+// PBRT_BUILD_GPU_RENDERER. PBRT_IS_GPU_CODE above still means CUDA device
+// code only, since the code it guards uses CUDA intrinsics.
+#include <Kokkos_Macros.hpp>
+#define PBRT_CONST const
+#define PBRT_CPU_GPU KOKKOS_FUNCTION
+#define PBRT_GPU
 #else
 #define PBRT_CONST const
 #define PBRT_CPU_GPU

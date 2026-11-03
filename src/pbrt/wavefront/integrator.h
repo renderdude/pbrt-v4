@@ -119,7 +119,7 @@ class WavefrontPathIntegrator {
 #endif
         else if (Options->useKokkos)
 #ifdef PBRT_USE_KOKKOS
-            KokkosParallelFor(description, 1, [=](int) mutable { func(); });
+            KokkosParallelFor(description, 1, [=] PBRT_CPU_GPU(int) mutable { func(); });
 #else
             LOG_FATAL("Options->useKokkos was set without PBRT_USE_KOKKOS enabled");
 #endif
