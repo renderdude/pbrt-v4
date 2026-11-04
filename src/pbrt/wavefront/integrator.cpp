@@ -12,6 +12,9 @@
 #include <pbrt/gpu/optix/aggregate.h>
 #include <pbrt/gpu/memory.h>
 #endif  // PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_USE_KOKKOS
+#include <pbrt/kokkos/aggregate.h>
+#endif  // PBRT_USE_KOKKOS
 #include <pbrt/lights.h>
 #include <pbrt/lightsamplers.h>
 #include <pbrt/util/color.h>
@@ -164,7 +167,14 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
 #else
         LOG_FATAL("Options->useGPU was set without PBRT_BUILD_GPU_RENDERER enabled");
 #endif
-    } else
+    }
+#ifdef PBRT_USE_KOKKOS
+    // Opt-in until the Kokkos aggregate supports every shape type.
+    else if (Options->useKokkos && getenv("PBRT_KOKKOS_AGGREGATE"))
+        aggregate = new KokkosAggregate(scene, textures, shapeIndexToAreaLights, media,
+                                        namedMaterials, materials);
+#endif  // PBRT_USE_KOKKOS
+    else
         aggregate = new CPUAggregate(scene, textures, shapeIndexToAreaLights, media,
                                      namedMaterials, materials);
 

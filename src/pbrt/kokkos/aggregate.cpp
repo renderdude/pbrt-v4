@@ -1,0 +1,287 @@
+// pbrt is Copyright(c) 1998-2020 Matt Pharr, Wenzel Jakob, and Greg Humphreys.
+// The pbrt source code is licensed under the Apache License, Version 2.0.
+// SPDX: Apache-2.0
+
+#include <pbrt/kokkos/aggregate.h>
+
+#ifdef PBRT_USE_KOKKOS
+
+#include <pbrt/kokkos/memory.h>
+#include <pbrt/shapes.h>
+#include <pbrt/textures.h>
+#include <pbrt/util/error.h>
+#include <pbrt/util/file.h>
+#include <pbrt/util/loopsubdiv.h>
+#include <pbrt/util/memory.h>
+#include <pbrt/util/mesh.h>
+#include <pbrt/util/parallel.h>
+#include <pbrt/wavefront/intersect.h>
+#include <pbrt/wavefront/kokkos_launch.h>
+
+namespace pbrt {
+
+namespace {
+
+// These three mirror the static helpers of the same names in
+// gpu/optix/aggregate.cpp, which is compiled only with CUDA and OptiX.
+Material GetMaterial(const ShapeSceneEntity &shape,
+                     const std::map<std::string, Material> &namedMaterials,
+                     const std::vector<Material> &materials) {
+    if (!shape.materialName.empty()) {
+        auto iter = namedMaterials.find(shape.materialName);
+        if (iter == namedMaterials.end())
+            ErrorExit(&shape.loc, "%s: material not defined", shape.materialName);
+        return iter->second;
+    }
+    CHECK_NE(shape.materialIndex, -1);
+    return materials[shape.materialIndex];
+}
+
+MediumInterface *GetMediumInterface(const ShapeSceneEntity &shape,
+                                    const std::map<std::string, Medium> &media,
+                                    Allocator alloc) {
+    if (shape.insideMedium.empty() && shape.outsideMedium.empty())
+        return nullptr;
+
+    auto getMedium = [&](const std::string &name) -> Medium {
+        if (name.empty())
+            return nullptr;
+        auto iter = media.find(name);
+        if (iter == media.end())
+            ErrorExit(&shape.loc, "%s: medium not defined", name);
+        return iter->second;
+    };
+    return alloc.new_object<MediumInterface>(getMedium(shape.insideMedium),
+                                             getMedium(shape.outsideMedium));
+}
+
+TriangleMesh *CreateTriangleMesh(const ShapeSceneEntity &shape, Allocator alloc) {
+    if (shape.name == "trianglemesh")
+        return Triangle::CreateMesh(shape.renderFromObject, shape.reverseOrientation,
+                                    shape.parameters, &shape.loc, alloc);
+
+    if (shape.name == "loopsubdiv") {
+        int nLevels = shape.parameters.GetOneInt("levels", 3);
+        std::vector<int> vertexIndices = shape.parameters.GetIntArray("indices");
+        if (vertexIndices.empty())
+            ErrorExit(&shape.loc, "Vertex indices \"indices\" not provided for "
+                                  "LoopSubdiv shape.");
+        std::vector<Point3f> P = shape.parameters.GetPoint3fArray("P");
+        if (P.empty())
+            ErrorExit(&shape.loc, "Vertex positions \"P\" not provided for "
+                                  "LoopSubdiv shape.");
+        return LoopSubdivide(shape.renderFromObject, shape.reverseOrientation, nLevels,
+                             vertexIndices, P, alloc);
+    }
+
+    CHECK_EQ(shape.name, "plymesh");
+    std::string filename = ResolveFilename(shape.parameters.GetOneString("filename", ""));
+    if (filename.empty())
+        ErrorExit(&shape.loc, "plymesh: \"filename\" must be provided.");
+    if (!shape.parameters.GetTexture("displacement").empty())
+        ErrorExit(&shape.loc, "plymesh: displacement is not yet supported by the Kokkos "
+                              "aggregate.");
+    TriQuadMesh plyMesh = TriQuadMesh::ReadPLY(filename);
+    plyMesh.ConvertToOnlyTriangles();
+    if (!plyMesh.quadIndices.empty() && shape.lightIndex != -1)
+        ErrorExit(&shape.loc, "%s: PLY file being used as an area light has quads--this "
+                              "is currently unsupported.",
+                  filename);
+    return alloc.new_object<TriangleMesh>(
+        *shape.renderFromObject, shape.reverseOrientation, plyMesh.triIndices, plyMesh.p,
+        std::vector<Vector3f>(), plyMesh.n, plyMesh.uv, plyMesh.faceIndices, alloc);
+}
+
+}  // namespace
+
+KokkosAggregate::KokkosAggregate(
+    BasicScene &scene, NamedTextures &textures,
+    const std::map<int, pstd::vector<Light> *> &shapeIndexToAreaLights,
+    const std::map<std::string, Medium> &media,
+    const std::map<std::string, pbrt::Material> &namedMaterials,
+    const std::vector<pbrt::Material> &materials) {
+    if (!scene.instanceDefinitions.empty() || !scene.instances.empty())
+        ErrorExit("The Kokkos aggregate does not yet support object instancing.");
+    if (!scene.animatedShapes.empty())
+        Warning("Ignoring %d animated shapes.", scene.animatedShapes.size());
+
+    Allocator alloc(KernelAccessibleResource());
+
+    // Build one mesh and record per triangle mesh shape.
+    std::vector<KokkosTriangleRecord> hostRecords;
+    std::vector<int> recordShape;
+    for (size_t shapeIndex = 0; shapeIndex < scene.shapes.size(); ++shapeIndex) {
+        const ShapeSceneEntity &shape = scene.shapes[shapeIndex];
+        if (shape.name != "trianglemesh" && shape.name != "plymesh" &&
+            shape.name != "loopsubdiv")
+            ErrorExit(&shape.loc,
+                      "%s: shape is not yet supported by the Kokkos aggregate "
+                      "(triangle meshes only).",
+                      shape.name);
+        if (!shape.parameters.GetTexture("alpha").empty() ||
+            shape.parameters.GetOneFloat("alpha", 1.f) < 1.f)
+            ErrorExit(&shape.loc, "%s: alpha is not yet supported by the Kokkos "
+                                  "aggregate.",
+                      shape.name);
+
+        TriangleMesh *mesh = CreateTriangleMesh(shape, alloc);
+        CHECK(mesh != nullptr);
+        shape.parameters.ReportUnused();
+
+        KokkosTriangleRecord rec;
+        rec.mesh = mesh;
+        rec.material = GetMaterial(shape, namedMaterials, materials);
+        rec.areaLights = {};
+        if (shape.lightIndex != -1) {
+            if (!rec.material)
+                Warning(&shape.loc, "Ignoring area light specification for shape "
+                                    "with \"interface\" material.");
+            else {
+                auto iter = shapeIndexToAreaLights.find(int(shapeIndex));
+                CHECK(iter != shapeIndexToAreaLights.end());
+                CHECK_EQ(iter->second->size(), mesh->nTriangles);
+                rec.areaLights = pstd::MakeSpan(*iter->second);
+            }
+        }
+        rec.mediumInterface = GetMediumInterface(shape, media, alloc);
+        hostRecords.push_back(rec);
+    }
+
+    // Flatten: one BVH over every triangle of every mesh.
+    size_t nTriangles = 0;
+    for (const KokkosTriangleRecord &rec : hostRecords)
+        nTriangles += rec.mesh->nTriangles;
+    CHECK_LT(nTriangles, size_t(1) << 31);
+
+    KokkosTriangleRecord *recs =
+        alloc.allocate_object<KokkosTriangleRecord>(hostRecords.size());
+    int *recordOfPrim = alloc.allocate_object<int>(nTriangles);
+    int *triangleOfPrim = alloc.allocate_object<int>(nTriangles);
+    std::vector<Bounds3f> bounds(nTriangles);
+    size_t prim = 0;
+    for (size_t r = 0; r < hostRecords.size(); ++r) {
+        recs[r] = hostRecords[r];
+        const TriangleMesh *mesh = hostRecords[r].mesh;
+        for (int t = 0; t < mesh->nTriangles; ++t, ++prim) {
+            const int *v = &mesh->vertexIndices[3 * t];
+            bounds[prim] = Union(Bounds3f(mesh->p[v[0]], mesh->p[v[1]]), mesh->p[v[2]]);
+            recordOfPrim[prim] = int(r);
+            triangleOfPrim[prim] = t;
+        }
+    }
+
+    bvh = KokkosBVH::Build(bounds, 4, alloc);
+    records = recs;
+    primRecord = recordOfPrim;
+    primTriangle = triangleOfPrim;
+}
+
+namespace {
+
+// The result of a closest-hit query.
+struct TriangleHit {
+    int record = -1;
+    int triangle = -1;
+    TriangleIntersection ti;
+};
+
+}  // namespace
+
+void KokkosAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
+                                       EscapedRayQueue *escapedRayQueue,
+                                       HitAreaLightQueue *hitAreaLightQueue,
+                                       MaterialEvalQueue *basicEvalMaterialQueue,
+                                       MaterialEvalQueue *universalEvalMaterialQueue,
+                                       MediumSampleQueue *mediumSampleQueue,
+                                       RayQueue *nextRayQueue) const {
+    // Copy what the kernel needs so that it does not capture *this*.
+    KokkosBVH bvh = this->bvh;
+    const KokkosTriangleRecord *records = this->records;
+    const int *primRecord = this->primRecord, *primTriangle = this->primTriangle;
+
+    KokkosParallelFor(
+        "Kokkos trace closest hit rays", maxRays, [=] PBRT_CPU_GPU(int index) {
+            if (index >= rayQueue->Size())
+                return;
+            const RayWorkItem r = (*rayQueue)[index];
+            const Ray ray = r.ray;
+
+            TriangleHit hit;
+            Float tMax = Infinity;
+            bvh.Traverse(ray, &tMax, false, [&](int prim, Float *tMaxPtr) {
+                const KokkosTriangleRecord &rec = records[primRecord[prim]];
+                const int *v = &rec.mesh->vertexIndices[3 * primTriangle[prim]];
+                pstd::optional<TriangleIntersection> ti =
+                    IntersectTriangle(ray, *tMaxPtr, rec.mesh->p[v[0]],
+                                      rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
+                if (!ti)
+                    return false;
+                *tMaxPtr = ti->t;
+                hit.record = primRecord[prim];
+                hit.triangle = primTriangle[prim];
+                hit.ti = *ti;
+                return true;
+            });
+
+            if (hit.record < 0) {
+                EnqueueWorkAfterMiss(r, mediumSampleQueue, escapedRayQueue);
+                return;
+            }
+
+            const KokkosTriangleRecord &rec = records[hit.record];
+            SurfaceInteraction intr = Triangle::InteractionFromIntersection(
+                rec.mesh, hit.triangle, hit.ti, ray.time, -ray.d);
+            if (rec.mediumInterface && rec.mediumInterface->IsMediumTransition())
+                intr.mediumInterface = rec.mediumInterface;
+            intr.material = rec.material;
+            if (!rec.areaLights.empty())
+                intr.areaLight = rec.areaLights[hit.triangle];
+
+            EnqueueWorkAfterIntersection(r, ray.medium, tMax, intr, mediumSampleQueue,
+                                         nextRayQueue, hitAreaLightQueue,
+                                         basicEvalMaterialQueue,
+                                         universalEvalMaterialQueue);
+        });
+}
+
+void KokkosAggregate::IntersectShadow(int maxRays, ShadowRayQueue *shadowRayQueue,
+                                      SOA<PixelSampleState> *pixelSampleState) const {
+    KokkosBVH bvh = this->bvh;
+    const KokkosTriangleRecord *records = this->records;
+    const int *primRecord = this->primRecord, *primTriangle = this->primTriangle;
+
+    KokkosParallelFor(
+        "Kokkos trace shadow rays", maxRays, [=] PBRT_CPU_GPU(int index) {
+            if (index >= shadowRayQueue->Size())
+                return;
+            const ShadowRayWorkItem w = (*shadowRayQueue)[index];
+
+            Float tMax = w.tMax;
+            bool hit = bvh.Traverse(w.ray, &tMax, true, [&](int prim, Float *tMaxPtr) {
+                const KokkosTriangleRecord &rec = records[primRecord[prim]];
+                const int *v = &rec.mesh->vertexIndices[3 * primTriangle[prim]];
+                pstd::optional<TriangleIntersection> ti =
+                    IntersectTriangle(w.ray, *tMaxPtr, rec.mesh->p[v[0]],
+                                      rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
+                if (!ti)
+                    return false;
+                *tMaxPtr = ti->t;
+                return true;
+            });
+            RecordShadowRayResult(w, pixelSampleState, hit);
+        });
+}
+
+void KokkosAggregate::IntersectShadowTr(int maxRays, ShadowRayQueue *shadowRayQueue,
+                                        SOA<PixelSampleState> *pixelSampleState) const {
+    ErrorExit("The Kokkos aggregate does not yet support shadow rays through media.");
+}
+
+void KokkosAggregate::IntersectOneRandom(
+    int maxRays, SubsurfaceScatterQueue *subsurfaceScatterQueue) const {
+    ErrorExit("The Kokkos aggregate does not yet support subsurface scattering.");
+}
+
+}  // namespace pbrt
+
+#endif  // PBRT_USE_KOKKOS

@@ -898,7 +898,8 @@ target_compile_options (pbrt_lib PUBLIC ${PBRT_CXX_FLAGS})
 
 target_link_libraries (pbrt_lib PRIVATE OpenEXR::OpenEXR pbrt_warnings pbrt_opt $<$<BOOL:PBRT_CUDA_ENABLED>:cuda_build_configuration>)
 if (PBRT_USE_KOKKOS)
-  target_sources (pbrt_lib PRIVATE src/pbrt/kokkos/bvh.cpp src/pbrt/kokkos/bvh.h
+  target_sources (pbrt_lib PRIVATE src/pbrt/kokkos/aggregate.cpp src/pbrt/kokkos/aggregate.h
+                                    src/pbrt/kokkos/bvh.cpp src/pbrt/kokkos/bvh.h
                                     src/pbrt/kokkos/memory.cpp src/pbrt/kokkos/memory.h)
   target_link_libraries (pbrt_lib PUBLIC Kokkos::kokkos)
 endif ()
@@ -1145,6 +1146,16 @@ if (PBRT_USE_KOKKOS)
                 -DIMAGE=${PBRT_KOKKOS_SMOKE_IMAGE}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_smoke.cmake)
   set_tests_properties (pbrt_kokkos_smoke PROPERTIES TIMEOUT 120)
+
+  # The Kokkos aggregate must produce the same image as the CPU one.
+  add_test (NAME pbrt_kokkos_aggregate
+            COMMAND ${CMAKE_COMMAND}
+                -DPBRT=$<TARGET_FILE:pbrt_exe>
+                -DIMGTOOL=$<TARGET_FILE:imgtool>
+                -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_aggregate_tris.pbrt
+                -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_test
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
+  set_tests_properties (pbrt_kokkos_aggregate PROPERTIES TIMEOUT 300)
 endif ()
 
 set_property (TARGET pbrt_test PROPERTY FOLDER "cmd")
