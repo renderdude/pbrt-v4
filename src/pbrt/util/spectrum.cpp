@@ -8,7 +8,7 @@
 
 #include <pbrt/util/spectrum.h>
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 #include <pbrt/gpu/util.h>
 #endif
 #include <pbrt/options.h>
@@ -2568,7 +2568,7 @@ DenselySampledSpectrum D(Float temperature, Allocator alloc) {
 
 namespace Spectra {
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 PBRT_GPU DenselySampledSpectrum *xGPU, *yGPU, *zGPU;
 #endif
 DenselySampledSpectrum *x, *y, *z;
@@ -2589,8 +2589,8 @@ void Init(Allocator alloc) {
     PiecewiseLinearSpectrum zpls(CIE_lambda, CIE_Z);
     z = alloc.new_object<DenselySampledSpectrum>(&zpls, alloc);
 
-#ifdef PBRT_BUILD_GPU_RENDERER
-    if (Options->useGPU) {
+#ifdef PBRT_DEVICE_GLOBALS
+    if (CopyGlobalsToDevice()) {
         CUDA_CHECK(cudaMemcpyToSymbol(xGPU, &x, sizeof(x)));
         CUDA_CHECK(cudaMemcpyToSymbol(yGPU, &y, sizeof(y)));
         CUDA_CHECK(cudaMemcpyToSymbol(zGPU, &z, sizeof(z)));

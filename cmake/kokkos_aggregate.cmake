@@ -1,7 +1,9 @@
 # Render SCENE with --wavefront and with --kokkos using the Kokkos aggregate
 # (PBRT_KOKKOS_AGGREGATE), and fail unless the Kokkos aggregate really traced the
 # rays and the two images are identical. Inputs: PBRT, IMGTOOL (executables),
-# SCENE (.pbrt file), DIR (scratch directory).
+# SCENE (.pbrt file), DIR (scratch directory). Optional: MSE_TOLERANCE, the largest
+# mean squared error accepted instead of identical images (a device backend rounds
+# floating-point operations differently from the host).
 file (MAKE_DIRECTORY ${DIR})
 set (reference ${DIR}/aggregate_reference.exr)
 set (kokkos ${DIR}/aggregate_kokkos.exr)
@@ -29,5 +31,11 @@ endforeach ()
 execute_process (COMMAND ${IMGTOOL} diff --reference ${reference} ${kokkos}
                  RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if (NOT result EQUAL 0)
-  message (FATAL_ERROR "Kokkos aggregate image differs from --wavefront\n${out}\n${err}")
+  # imgtool exits non-zero for any difference at all; with a tolerance, judge the MSE.
+  if (DEFINED MSE_TOLERANCE AND "${out}" MATCHES "MSE = ([-+0-9.eE]+)" AND
+      CMAKE_MATCH_1 LESS_EQUAL MSE_TOLERANCE)
+    message (STATUS "Kokkos aggregate image within tolerance: MSE ${CMAKE_MATCH_1} <= ${MSE_TOLERANCE}")
+  else ()
+    message (FATAL_ERROR "Kokkos aggregate image differs from --wavefront\n${out}\n${err}")
+  endif ()
 endif ()

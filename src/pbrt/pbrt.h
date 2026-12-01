@@ -33,19 +33,38 @@
 #else
 #define PBRT_CONST const
 #endif
-#elif defined(PBRT_USE_KOKKOS)
+#elif defined(PBRT_USE_KOKKOS) && !defined(PBRT_HOST_ONLY_TU)
 // Kokkos supplies the annotations for whichever backend it was built for
 // (empty for host backends). Unlike the OptiX build, this does not define
 // PBRT_BUILD_GPU_RENDERER. PBRT_IS_GPU_CODE above still means CUDA device
 // code only, since the code it guards uses CUDA intrinsics.
 #include <Kokkos_Macros.hpp>
-#define PBRT_CONST const
 #define PBRT_CPU_GPU KOKKOS_FUNCTION
+#if defined(KOKKOS_ENABLE_CUDA) && defined(__CUDACC__)
+// A CUDA build of Kokkos compiles pbrt as CUDA, so the same device
+// annotations as the OptiX build apply.
+#define PBRT_GPU __device__
+#if defined(PBRT_IS_GPU_CODE)
+#define PBRT_CONST __device__ const
+#else
+#define PBRT_CONST const
+#endif
+#else
+#define PBRT_CONST const
 #define PBRT_GPU
+#endif
 #else
 #define PBRT_CONST const
 #define PBRT_CPU_GPU
 #define PBRT_GPU
+#endif
+
+// Device-side globals (options, colour spaces, spectra, log level, mesh
+// tables) exist wherever pbrt is compiled for a CUDA device: the OptiX build
+// and a Kokkos build with the CUDA backend.
+#if defined(PBRT_BUILD_GPU_RENDERER) || \
+    (defined(PBRT_USE_KOKKOS) && defined(KOKKOS_ENABLE_CUDA))
+#define PBRT_DEVICE_GLOBALS
 #endif
 
 // Capture list for lambdas that use members of *this*: C++20 deprecates the

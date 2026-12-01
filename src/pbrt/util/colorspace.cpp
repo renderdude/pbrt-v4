@@ -4,14 +4,14 @@
 
 #include <pbrt/util/colorspace.h>
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 #include <pbrt/gpu/util.h>
 #endif
 #include <pbrt/options.h>
 
 namespace pbrt {
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 PBRT_CONST RGBColorSpace *RGBColorSpace_sRGB;
 PBRT_CONST RGBColorSpace *RGBColorSpace_DCI_P3;
 PBRT_CONST RGBColorSpace *RGBColorSpace_Rec2020;
@@ -94,8 +94,8 @@ void RGBColorSpace::Init(Allocator alloc) {
     ACES2065_1 = alloc.new_object<RGBColorSpace>(
         Point2f(.7347, .2653), Point2f(0., 1.), Point2f(.0001, -.077),
         GetNamedSpectrum("illum-acesD60"), RGBToSpectrumTable::ACES2065_1, alloc);
-#ifdef PBRT_BUILD_GPU_RENDERER
-    if (Options->useGPU) {
+#ifdef PBRT_DEVICE_GLOBALS
+    if (CopyGlobalsToDevice()) {
         CUDA_CHECK(cudaMemcpyToSymbol(RGBColorSpace_sRGB, &RGBColorSpace::sRGB,
                                       sizeof(RGBColorSpace_sRGB)));
         CUDA_CHECK(cudaMemcpyToSymbol(RGBColorSpace_DCI_P3, &RGBColorSpace::DCI_P3,

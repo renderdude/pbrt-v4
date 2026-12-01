@@ -87,7 +87,10 @@ void InitPBRT(const PBRTOptions &opt) {
     if (Options->quiet)
         SuppressErrorMessages();
 
-    InitLogging(opt.logLevel, opt.logFile, opt.logUtilization, Options->useGPU);
+    // With a CUDA backend this creates the CUDA context before Kokkos::initialize,
+    // so both use the default device (pbrt does not select another one).
+    InitLogging(opt.logLevel, opt.logFile, opt.logUtilization,
+                Options->useGPU || Options->useKokkos);
 
     // General \pbrt Initialization
     int nThreads = Options->nThreads != 0 ? Options->nThreads : AvailableCores();
@@ -100,6 +103,18 @@ void InitPBRT(const PBRTOptions &opt) {
         // Match pbrt's own thread count; a no-op for backends without host threads.
         settings.set_num_threads(nThreads);
         Kokkos::initialize(settings);
+#ifdef PBRT_DEVICE_GLOBALS
+        // Kernels read the options through a device-side copy.
+        CopyOptionsToGPU();
+#endif
+#ifdef KOKKOS_ENABLE_CUDA
+        // The wavefront kernels recurse through texture and material dispatch, so give
+        // each thread the same stack as pbrt's own GPU path (gpu/util.cpp).
+        cudaError_t stackError = cudaDeviceSetLimit(cudaLimitStackSize, 8192);
+        if (stackError != cudaSuccess)
+            LOG_FATAL("cudaDeviceSetLimit(cudaLimitStackSize): %s",
+                      cudaGetErrorString(stackError));
+#endif
 #else
         LOG_FATAL("Options::useKokkos set with non-Kokkos build");
 #endif

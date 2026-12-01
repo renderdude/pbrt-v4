@@ -2,6 +2,10 @@
 // The pbrt source code is licensed under the Apache License, Version 2.0.
 // SPDX: Apache-2.0
 
+// gtest first: pbrt's float.h defines an Infinity macro that would rewrite gtest's
+// FloatingPoint::Infinity() in the CUDA device pass.
+#include <gtest/gtest.h>
+
 #include <pbrt/pbrt.h>
 
 #include <pbrt/options.h>
@@ -9,7 +13,6 @@
 #include <pbrt/util/error.h>
 #include <pbrt/util/print.h>
 
-#include <gtest/gtest.h>
 #include <string>
 
 using namespace pbrt;

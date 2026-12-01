@@ -65,7 +65,7 @@ class RGBColorSpace {
     const RGBToSpectrumTable *rgbToSpectrumTable;
 };
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 extern PBRT_CONST RGBColorSpace *RGBColorSpace_sRGB;
 extern PBRT_CONST RGBColorSpace *RGBColorSpace_DCI_P3;
 extern PBRT_CONST RGBColorSpace *RGBColorSpace_Rec2020;

@@ -20,6 +20,12 @@
 
 using namespace pbrt;
 
+// nvcc does not allow an extended lambda inside gtest's private TestBody(),
+// so the kernel launch lives in a free function.
+void FillKernel(int *p, int n) {
+    Kokkos::parallel_for("fill", n, KOKKOS_LAMBDA(int i) { p[i] = 3 * i + 1; });
+}
+
 TEST(KokkosMemoryResource, AllocateAndUseInKernel) {
     EnsureKokkosInitialized();
 
@@ -33,7 +39,7 @@ TEST(KokkosMemoryResource, AllocateAndUseInKernel) {
     EXPECT_EQ(before + n * sizeof(int), mr->BytesAllocated());
 
     // A kernel writes through the raw pointer; the host reads it after a fence.
-    Kokkos::parallel_for("fill", n, KOKKOS_LAMBDA(int i) { p[i] = 3 * i + 1; });
+    FillKernel(p, n);
     Kokkos::fence();
     for (int i = 0; i < n; ++i)
         ASSERT_EQ(3 * i + 1, p[i]) << i;

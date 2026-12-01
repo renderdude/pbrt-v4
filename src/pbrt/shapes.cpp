@@ -5,9 +5,9 @@
 #include <pbrt/shapes.h>
 
 #include <pbrt/textures.h>
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 #include <pbrt/gpu/util.h>
-#endif  // PBRT_BUILD_GPU_RENDERER
+#endif  // PBRT_DEVICE_GLOBALS
 #include <pbrt/interaction.h>
 #include <pbrt/options.h>
 #include <pbrt/paramdict.h>
@@ -149,14 +149,14 @@ std::string TriangleIntersection::ToString() const {
 }
 
 pstd::vector<const TriangleMesh *> *Triangle::allMeshes;
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
 PBRT_GPU pstd::vector<const TriangleMesh *> *allTriangleMeshesGPU;
 #endif
 
 void Triangle::Init(Allocator alloc) {
     allMeshes = alloc.new_object<pstd::vector<const TriangleMesh *>>(alloc);
-#if defined(PBRT_BUILD_GPU_RENDERER)
-    if (Options->useGPU)
+#if defined(PBRT_DEVICE_GLOBALS)
+    if (CopyGlobalsToDevice())
         CUDA_CHECK(cudaMemcpyToSymbol((const void *)&allTriangleMeshesGPU,
                                      (const void *)&allMeshes, sizeof(allMeshes)));
 #endif
@@ -1018,14 +1018,14 @@ pstd::vector<Shape> BilinearPatch::CreatePatches(const BilinearPatchMesh *mesh,
 }
 
 pstd::vector<const BilinearPatchMesh *> *BilinearPatch::allMeshes;
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
 PBRT_GPU pstd::vector<const BilinearPatchMesh *> *allBilinearMeshesGPU;
 #endif
 
 void BilinearPatch::Init(Allocator alloc) {
     allMeshes = alloc.new_object<pstd::vector<const BilinearPatchMesh *>>(alloc);
-#if defined(PBRT_BUILD_GPU_RENDERER)
-    if (Options->useGPU)
+#if defined(PBRT_DEVICE_GLOBALS)
+    if (CopyGlobalsToDevice())
         CUDA_CHECK(cudaMemcpyToSymbol((const void *)&allBilinearMeshesGPU,
                                      (const void *)&allMeshes,
                                      sizeof(allMeshes)));

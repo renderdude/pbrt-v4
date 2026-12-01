@@ -15,7 +15,7 @@
 #include <limits>
 #include <string>
 
-#if defined(PBRT_BUILD_GPU_RENDERER) && defined(PBRT_IS_GPU_CODE)
+#if defined(PBRT_DEVICE_GLOBALS) && defined(PBRT_IS_GPU_CODE)
 #include <cuda_fp16.h>
 #endif
 

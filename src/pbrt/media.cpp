@@ -336,6 +336,14 @@ std::string GridMedium::ToString() const {
 }
 
 // RGBGridMedium Method Definitions
+// nvcc does not allow an extended __host__ __device__ lambda inside a
+// constructor, so the functor is a named type.
+namespace {
+struct RGBUnboundedSpectrumMax {
+    PBRT_CPU_GPU Float operator()(RGBUnboundedSpectrum s) const { return s.MaxValue(); }
+};
+}  // namespace
+
 RGBGridMedium::RGBGridMedium(const Bounds3f &bounds, const Transform &renderFromMedium,
                              Float g,
                              pstd::optional<SampledGrid<RGBUnboundedSpectrum>> rgbA,
@@ -367,9 +375,7 @@ RGBGridMedium::RGBGridMedium(const Bounds3f &bounds, const Transform &renderFrom
             for (int x = 0; x < majorantGrid.res.x; ++x) {
                 Bounds3f bounds = majorantGrid.VoxelBounds(x, y, z);
                 // Initialize _majorantGrid_ voxel for RGB $\sigmaa$ and $\sigmas$
-                auto max = [] PBRT_CPU_GPU(RGBUnboundedSpectrum s) {
-                    return s.MaxValue();
-                };
+                RGBUnboundedSpectrumMax max;
                 Float maxSigma_t =
                     (sigma_aGrid ? sigma_aGrid->MaxValue(bounds, max) : 1) +
                     (sigma_sGrid ? sigma_sGrid->MaxValue(bounds, max) : 1);

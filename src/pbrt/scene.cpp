@@ -80,12 +80,24 @@ STAT_COUNTER("Scene/Object instances created", nObjectInstancesCreated);
 STAT_COUNTER("Scene/Object instances used", nObjectInstancesUsed);
 
 // BasicSceneBuilder Method Definitions
+// nvcc's front end re-emits "pbrt::Transform()" written inside a
+// BasicSceneBuilder member function (which has a member named Transform)
+// as "class Transform()", which the host compiler rejects. Building the
+// identity at namespace scope avoids that.
+static Transform IdentityTransform() {
+    return Transform();
+}
+
 BasicSceneBuilder::BasicSceneBuilder(BasicScene *scene)
     : scene(scene)
 #ifdef PBRT_BUILD_GPU_RENDERER
       ,
       transformCache(Options->useGPU ? Allocator(&CUDATrackedMemoryResource::singleton)
                                      : Allocator())
+#elif defined(PBRT_USE_KOKKOS)
+      ,
+      // Kernels read the transforms that cameras, lights and textures point to.
+      transformCache(Allocator(KernelAccessibleResource()))
 #endif
 {
     // Set scene defaults
@@ -115,7 +127,7 @@ void BasicSceneBuilder::ColorSpace(const std::string &name, FileLoc loc) {
 }
 
 void BasicSceneBuilder::Identity(FileLoc loc) {
-    graphicsState.ForActiveTransforms([](auto t) { return pbrt::Transform(); });
+    graphicsState.ForActiveTransforms([](auto t) { return IdentityTransform(); });
 }
 
 void BasicSceneBuilder::Translate(Float dx, Float dy, Float dz, FileLoc loc) {
@@ -225,7 +237,7 @@ void BasicSceneBuilder::WorldBegin(FileLoc loc) {
     // Reset graphics state for _WorldBegin_
     currentBlock = BlockState::WorldBlock;
     for (int i = 0; i < MaxTransforms; ++i)
-        graphicsState.ctm[i] = pbrt::Transform();
+        graphicsState.ctm[i] = IdentityTransform();
     graphicsState.activeTransformBits = AllTransformsBits;
     namedCoordinateSystems["world"] = graphicsState.ctm;
 
@@ -276,7 +288,7 @@ void BasicSceneBuilder::Shape(const std::string &name, ParsedParameterVector par
 
     if (CTMIsAnimated()) {
         AnimatedTransform renderFromShape = RenderFromObject();
-        const class Transform *identity = transformCache.Lookup(pbrt::Transform());
+        const class Transform *identity = transformCache.Lookup(IdentityTransform());
 
         AnimatedShapeSceneEntity entity(
             {name, std::move(dict), loc, renderFromShape, identity,
@@ -949,7 +961,7 @@ void BasicScene::AddFloatTexture(std::string name, TextureSceneEntity texture) {
         // anyway.
         TextureParameterDictionary texDict(&texture.parameters, nullptr);
         return FloatTexture::Create(texture.name, renderFromTexture, texDict,
-                                    &texture.loc, alloc, Options->useGPU);
+                                    &texture.loc, alloc, CopyGlobalsToDevice());
     };
     floatTextureJobs[name] = RunAsync(create, texture);
 }
@@ -995,7 +1007,7 @@ void BasicScene::AddSpectrumTexture(std::string name, TextureSceneEntity texture
         // types in CreateTextures().
         return SpectrumTexture::Create(texture.name, renderFromTexture, texDict,
                                        SpectrumType::Albedo, &texture.loc, alloc,
-                                       Options->useGPU);
+                                       CopyGlobalsToDevice());
     };
     spectrumTextureJobs[name] = RunAsync(create, texture);
 }
@@ -1203,10 +1215,10 @@ NamedTextures BasicScene::CreateTextures() {
         // These should be fast since they should hit the texture cache
         SpectrumTexture unboundedTex = SpectrumTexture::Create(
             tex.second.name, renderFromTexture, texDict, SpectrumType::Unbounded,
-            &tex.second.loc, alloc, Options->useGPU);
+            &tex.second.loc, alloc, CopyGlobalsToDevice());
         SpectrumTexture illumTex = SpectrumTexture::Create(
             tex.second.name, renderFromTexture, texDict, SpectrumType::Illuminant,
-            &tex.second.loc, alloc, Options->useGPU);
+            &tex.second.loc, alloc, CopyGlobalsToDevice());
 
         textures.unboundedSpectrumTextures[tex.first] = unboundedTex;
         textures.illuminantSpectrumTextures[tex.first] = illumTex;
@@ -1218,8 +1230,9 @@ NamedTextures BasicScene::CreateTextures() {
 
         pbrt::Transform renderFromTexture = tex.second.renderFromObject.startTransform;
         TextureParameterDictionary texDict(&tex.second.parameters, &textures);
-        FloatTexture t = FloatTexture::Create(tex.second.name, renderFromTexture, texDict,
-                                              &tex.second.loc, alloc, Options->useGPU);
+        FloatTexture t =
+            FloatTexture::Create(tex.second.name, renderFromTexture, texDict,
+                                 &tex.second.loc, alloc, CopyGlobalsToDevice());
         textures.floatTextures[tex.first] = t;
     }
 
@@ -1234,13 +1247,13 @@ NamedTextures BasicScene::CreateTextures() {
         TextureParameterDictionary texDict(&tex.second.parameters, &textures);
         SpectrumTexture albedoTex = SpectrumTexture::Create(
             tex.second.name, renderFromTexture, texDict, SpectrumType::Albedo,
-            &tex.second.loc, alloc, Options->useGPU);
+            &tex.second.loc, alloc, CopyGlobalsToDevice());
         SpectrumTexture unboundedTex = SpectrumTexture::Create(
             tex.second.name, renderFromTexture, texDict, SpectrumType::Unbounded,
-            &tex.second.loc, alloc, Options->useGPU);
+            &tex.second.loc, alloc, CopyGlobalsToDevice());
         SpectrumTexture illumTex = SpectrumTexture::Create(
             tex.second.name, renderFromTexture, texDict, SpectrumType::Illuminant,
-            &tex.second.loc, alloc, Options->useGPU);
+            &tex.second.loc, alloc, CopyGlobalsToDevice());
 
         textures.albedoSpectrumTextures[tex.first] = albedoTex;
         textures.unboundedSpectrumTextures[tex.first] = unboundedTex;

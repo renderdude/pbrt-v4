@@ -5,7 +5,7 @@
 #include <pbrt/util/log.h>
 
 #include <pbrt/options.h>
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 #include <pbrt/gpu/util.h>
 #endif
 #include <pbrt/util/check.h>
@@ -89,13 +89,13 @@ FILE *logFile;
 
 }  // namespace logging
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 __constant__ LogLevel LOGGING_LogLevelGPU;
 
 #define MAX_LOG_ITEMS 1024
 PBRT_GPU GPULogItem rawLogItems[MAX_LOG_ITEMS];
 PBRT_GPU int nRawLogItems;
-#endif  // PBRT_BUILD_GPU_RENDERER
+#endif  // PBRT_DEVICE_GLOBALS
 
 static std::atomic<bool> shutdownLogUtilization;
 static std::thread logUtilizationThread;
@@ -120,7 +120,7 @@ void InitLogging(LogLevel level, std::string logFile, bool logUtilization, bool 
     if (level == LogLevel::Invalid)
         ErrorExit("Invalid --log-level specified.");
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
     if (useGPU)
         CUDA_CHECK(cudaMemcpyToSymbol(LOGGING_LogLevelGPU, &logging::logLevel,
                                       sizeof(logging::logLevel)));
@@ -288,7 +288,7 @@ void ShutdownLogging() {
     }
 }
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 std::vector<GPULogItem> ReadGPULogs() {
     CUDA_CHECK(cudaDeviceSynchronize());
     int nItems;

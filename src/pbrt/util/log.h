@@ -21,7 +21,7 @@ LogLevel LogLevelFromString(const std::string &s);
 void ShutdownLogging();
 void InitLogging(LogLevel level, std::string logFile, bool logUtilization, bool useGPU);
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 
 struct GPULogItem {
     LogLevel level;
@@ -58,9 +58,12 @@ PBRT_CPU_GPU [[noreturn]] inline void LogFatal(LogLevel level, const char *file,
 #define TO_STRING(x) TO_STRING2(x)
 #define TO_STRING2(x) #x
 
-#ifdef PBRT_IS_GPU_CODE
-
+#if defined(PBRT_DEVICE_GLOBALS) && defined(__CUDACC__)
+// Also visible in the host pass: nvcc's host-side registration code names it.
 extern __constant__ LogLevel LOGGING_LogLevelGPU;
+#endif
+
+#ifdef PBRT_IS_GPU_CODE
 
 #define LOG_VERBOSE(...)                               \
     (pbrt::LogLevel::Verbose >= LOGGING_LogLevelGPU && \

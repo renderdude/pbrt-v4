@@ -54,6 +54,41 @@ struct Result {
 
 }  // namespace
 
+// nvcc does not allow an extended lambda inside gtest's private TestBody(),
+// so the kernel launch lives in a free function.
+void TraverseAllRays(const KokkosBVH &bvh, const Tri *tris, const Ray *rays,
+                     Result *results, int nRays) {
+    KokkosParallelFor(
+        "bvh test", nRays, KOKKOS_LAMBDA(int i) {
+            const Ray &ray = rays[i];
+            Result r{-1, Infinity, 0};
+            auto leaf = [&](int index, Float *tMax) {
+                pstd::optional<TriangleIntersection> ti = IntersectTriangle(
+                    ray, *tMax, tris[index].p[0], tris[index].p[1], tris[index].p[2]);
+                if (!ti)
+                    return false;
+                *tMax = ti->t;
+                r.hitIndex = index;
+                r.t = ti->t;
+                return true;
+            };
+            Float tMax = Infinity;
+            bvh.Traverse(ray, &tMax, false, leaf);
+
+            // Any-hit uses its own leaf test so it does not touch the closest hit.
+            Float tAny = Infinity;
+            r.anyHit = bvh.Traverse(ray, &tAny, true, [&](int index, Float *tMaxAny) {
+                pstd::optional<TriangleIntersection> ti = IntersectTriangle(
+                    ray, *tMaxAny, tris[index].p[0], tris[index].p[1], tris[index].p[2]);
+                if (!ti)
+                    return false;
+                *tMaxAny = ti->t;
+                return true;
+            });
+            results[i] = r;
+        });
+}
+
 // Traversal in a kernel must agree with testing every triangle.
 TEST(KokkosBVH, MatchesBruteForce) {
     EnsureKokkosInitialized();
@@ -85,36 +120,7 @@ TEST(KokkosBVH, MatchesBruteForce) {
             std::copy(hostRays.begin(), hostRays.end(), rays);
             Result *results = alloc.allocate_object<Result>(nRays);
 
-            KokkosParallelFor("bvh test", nRays, KOKKOS_LAMBDA(int i) {
-                const Ray &ray = rays[i];
-                Result r{-1, Infinity, 0};
-                auto leaf = [&](int index, Float *tMax) {
-                    pstd::optional<TriangleIntersection> ti = IntersectTriangle(
-                        ray, *tMax, tris[index].p[0], tris[index].p[1], tris[index].p[2]);
-                    if (!ti)
-                        return false;
-                    *tMax = ti->t;
-                    r.hitIndex = index;
-                    r.t = ti->t;
-                    return true;
-                };
-                Float tMax = Infinity;
-                bvh.Traverse(ray, &tMax, false, leaf);
-
-                // Any-hit uses its own leaf test so it does not touch the closest hit.
-                Float tAny = Infinity;
-                r.anyHit = bvh.Traverse(
-                    ray, &tAny, true, [&](int index, Float *tMaxAny) {
-                        pstd::optional<TriangleIntersection> ti =
-                            IntersectTriangle(ray, *tMaxAny, tris[index].p[0],
-                                              tris[index].p[1], tris[index].p[2]);
-                        if (!ti)
-                            return false;
-                        *tMaxAny = ti->t;
-                        return true;
-                    });
-                results[i] = r;
-            });
+            TraverseAllRays(bvh, tris, rays, results, nRays);
             Kokkos::fence();
 
             int nHit = 0, nIndexMismatch = 0;
@@ -135,7 +141,13 @@ TEST(KokkosBVH, MatchesBruteForce) {
                 ASSERT_EQ(best >= 0, results[i].hitIndex >= 0) << "ray " << i;
                 if (best >= 0) {
                     ++nHit;
+#ifdef KOKKOS_ENABLE_CUDA
+                    // The device rounds IntersectTriangle slightly differently from
+                    // the host (about 5e-6 relative at worst over these rays).
+                    ASSERT_NEAR(bestT, results[i].t, 1e-5f * bestT) << "ray " << i;
+#else
                     ASSERT_EQ(bestT, results[i].t) << "ray " << i;
+#endif
                     // Coincident triangles may tie; the distance still matches.
                     nIndexMismatch += (best != results[i].hitIndex);
                 }

@@ -105,6 +105,22 @@ if (PBRT_USE_KOKKOS)
     message (FATAL_ERROR "PBRT_USE_KOKKOS requires CMake 3.22 or newer (found ${CMAKE_VERSION}).")
   endif ()
   set (CMAKE_CXX_STANDARD 20)
+  if (Kokkos_ENABLE_CUDA)
+    # What pbrt needs from Kokkos' CUDA backend (a user can still override these on the command line):
+    # CUDA as a CMake language so that pbrt's sources are compiled by nvcc, relocatable device code for
+    # the device globals shared between translation units, and relaxed constexpr so that pbrt's
+    # constexpr helpers (std::min, ...) are callable from device code.
+    set (Kokkos_ENABLE_COMPILE_AS_CMAKE_LANGUAGE ON CACHE BOOL "")
+    set (Kokkos_ENABLE_CUDA_RELOCATABLE_DEVICE_CODE ON CACHE BOOL "")
+    set (Kokkos_ENABLE_CUDA_CONSTEXPR ON CACHE BOOL "")
+  endif ()
+  if (Kokkos_ENABLE_CUDA AND Kokkos_ENABLE_COMPILE_AS_CMAKE_LANGUAGE)
+    # Kokkos enables CUDA, and sets separable compilation, only inside its own directory, so pbrt's
+    # directory needs both itself: CUDA compile rules, and -rdc (the device globals are shared across
+    # translation units, and Kokkos' atomics are configured for it).
+    enable_language (CUDA)
+    set (CMAKE_CUDA_SEPARABLE_COMPILATION ON)
+  endif ()
 endif ()
 
 #######################################
@@ -902,6 +918,19 @@ if (PBRT_USE_KOKKOS)
                                     src/pbrt/kokkos/bvh.cpp src/pbrt/kokkos/bvh.h
                                     src/pbrt/kokkos/memory.cpp src/pbrt/kokkos/memory.h)
   target_link_libraries (pbrt_lib PUBLIC Kokkos::kokkos)
+  if (Kokkos_ENABLE_CUDA AND Kokkos_ENABLE_COMPILE_AS_CMAKE_LANGUAGE)
+    # Every translation unit that includes pbrt.h pulls in Kokkos' CUDA setup, which only the CUDA
+    # compiler can parse, so pbrt's own sources (library, executables, tests) are compiled as CUDA.
+    file (GLOB_RECURSE _pbrt_cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/*.cpp)
+    set_source_files_properties (${_pbrt_cpp} PROPERTIES LANGUAGE CUDA)
+    # Every executable has CUDA sources and device-links itself, so the static library must not
+    # also device-link (duplicate __cudaRegisterLinkedBinary symbols otherwise).
+    set_property (TARGET pbrt_lib PROPERTY CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+    # Imath makes the global "half" the CUDA type under nvcc, so OpenEXR cannot be compiled as CUDA.
+    # image.cpp has no device code; build it as host C++ without Kokkos' CUDA setup.
+    set_source_files_properties (src/pbrt/util/image.cpp PROPERTIES LANGUAGE CXX
+                                 COMPILE_DEFINITIONS PBRT_HOST_ONLY_TU)
+  endif ()
 endif ()
 
 add_sanitizers (pbrt_lib)
@@ -1147,15 +1176,39 @@ if (PBRT_USE_KOKKOS)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_smoke.cmake)
   set_tests_properties (pbrt_kokkos_smoke PROPERTIES TIMEOUT 120)
 
-  # The Kokkos aggregate must produce the same image as the CPU one.
+  # The Kokkos aggregate must produce the same image as the CPU one: identical for a
+  # host backend, within a small MSE for a CUDA device (observed 5e-11 with a mean of 0.19).
+  set (PBRT_KOKKOS_AGGREGATE_TOLERANCE "")
+  if (Kokkos_ENABLE_CUDA)
+    set (PBRT_KOKKOS_AGGREGATE_TOLERANCE -DMSE_TOLERANCE=1e-9)
+  endif ()
   add_test (NAME pbrt_kokkos_aggregate
             COMMAND ${CMAKE_COMMAND}
+                ${PBRT_KOKKOS_AGGREGATE_TOLERANCE}
                 -DPBRT=$<TARGET_FILE:pbrt_exe>
                 -DIMGTOOL=$<TARGET_FILE:imgtool>
                 -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_aggregate_tris.pbrt
                 -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_test
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
   set_tests_properties (pbrt_kokkos_aggregate PROPERTIES TIMEOUT 300)
+
+  # Textures dispatched through tagged pointers (scale, mix, checkerboard) must render the
+  # same as on the CPU; on a CUDA device they need the larger per-thread stack set in
+  # InitPBRT. Identical for a host backend, within a small MSE for a CUDA device (observed
+  # 5e-12 with a mean of 0.049).
+  set (PBRT_KOKKOS_TEXTURES_TOLERANCE "")
+  if (Kokkos_ENABLE_CUDA)
+    set (PBRT_KOKKOS_TEXTURES_TOLERANCE -DMSE_TOLERANCE=1e-10)
+  endif ()
+  add_test (NAME pbrt_kokkos_textures
+            COMMAND ${CMAKE_COMMAND}
+                ${PBRT_KOKKOS_TEXTURES_TOLERANCE}
+                -DPBRT=$<TARGET_FILE:pbrt_exe>
+                -DIMGTOOL=$<TARGET_FILE:imgtool>
+                -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_textures.pbrt
+                -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_textures_test
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_compare.cmake)
+  set_tests_properties (pbrt_kokkos_textures PROPERTIES TIMEOUT 300)
 endif ()
 
 set_property (TARGET pbrt_test PROPERTY FOLDER "cmd")

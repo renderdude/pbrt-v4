@@ -4,22 +4,30 @@
 
 #include <pbrt/options.h>
 
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
 #include <pbrt/gpu/util.h>
-#endif  // PBRT_BUILD_GPU_RENDERER
+#endif  // PBRT_DEVICE_GLOBALS
 #include <pbrt/util/print.h>
 
 namespace pbrt {
 
 PBRTOptions *Options;
 
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
 __constant__ BasicPBRTOptions OptionsGPU;
 
 void CopyOptionsToGPU() {
     CUDA_CHECK(cudaMemcpyToSymbol(OptionsGPU, Options, sizeof(OptionsGPU)));
 }
 #endif
+
+bool CopyGlobalsToDevice() {
+#if defined(PBRT_DEVICE_GLOBALS)
+    return Options->useGPU || Options->useKokkos;
+#else
+    return false;
+#endif
+}
 
 std::string ToString(const RenderingCoordinateSystem &r) {
     if (r == RenderingCoordinateSystem::Camera)

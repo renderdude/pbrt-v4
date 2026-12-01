@@ -62,13 +62,19 @@ struct PBRTOptions : BasicPBRTOptions {
 // Options Global Variable Declaration
 extern PBRTOptions *Options;
 
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
 #if defined(__CUDACC__)
 extern __constant__ BasicPBRTOptions OptionsGPU;
 #endif  // __CUDACC__
 
 void CopyOptionsToGPU();
-#endif  // PBRT_BUILD_GPU_RENDERER
+#endif  // PBRT_DEVICE_GLOBALS
+
+// True when kernels run on a CUDA device, so the device-side globals must be
+// filled in and textures must use CUDA texture objects: the OptiX path or the
+// Kokkos CUDA backend. Defined in options.cpp so that translation units compiled
+// without CUDA (PBRT_HOST_ONLY_TU) see the same function.
+bool CopyGlobalsToDevice();
 
 // Options Inline Functions
 PBRT_CPU_GPU inline const BasicPBRTOptions &GetOptions();

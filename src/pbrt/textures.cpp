@@ -4,9 +4,9 @@
 
 #include <pbrt/textures.h>
 
-#ifdef PBRT_BUILD_GPU_RENDERER
+#ifdef PBRT_DEVICE_GLOBALS
 #include <pbrt/gpu/util.h>
-#endif  // PBRT_BUILD_GPU_RENDERER
+#endif  // PBRT_DEVICE_GLOBALS
 #include <pbrt/interaction.h>
 #include <pbrt/paramdict.h>
 #include <pbrt/util/color.h>
@@ -907,7 +907,7 @@ FloatTexture FloatScaledTexture::Create(const Transform &renderFromTexture,
                 imageCopy->MultiplyScale(cs);
                 return imageCopy;
             }
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
             else if (GPUFloatImageTexture *gimage =
                          tex.CastOrNullptr<GPUFloatImageTexture>()) {
                 GPUFloatImageTexture *gimageCopy =
@@ -942,7 +942,7 @@ SpectrumTexture SpectrumScaledTexture::Create(
             imageCopy->MultiplyScale(cs);
             return imageCopy;
         }
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
         else if (GPUSpectrumImageTexture *gimage =
                      tex.CastOrNullptr<GPUSpectrumImageTexture>()) {
             GPUSpectrumImageTexture *gimageCopy =
@@ -987,7 +987,7 @@ WrinkledTexture *WrinkledTexture::Create(const Transform &renderFromTexture,
                                              parameters.GetOneFloat("roughness", .5f));
 }
 
-#if defined(PBRT_BUILD_GPU_RENDERER)
+#if defined(PBRT_DEVICE_GLOBALS)
 
 struct LuminanceTextureCacheItem {
     cudaMipmappedArray_t mipArray;
@@ -1440,7 +1440,7 @@ std::string GPUFloatImageTexture::ToString() const {
         filename, mapping, scale, invert);
 }
 
-#endif  // PBRT_BUILD_GPU_RENDERER
+#endif  // PBRT_DEVICE_GLOBALS
 
 STAT_COUNTER("Scene/Textures", nTextures);
 
