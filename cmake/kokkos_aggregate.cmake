@@ -3,12 +3,14 @@
 # rays and the two images are identical. Inputs: PBRT, IMGTOOL (executables),
 # SCENE (.pbrt file), DIR (scratch directory). Optional: NEEDLES, a ;-list of Kokkos
 # launch names that must appear in the log (default: closest hit and shadow rays);
-# NTHREADS (default 2), 1 for a scene whose --wavefront render is not reproducible
+# NTHREADS (default 4), 1 for a scene whose --wavefront render is not reproducible
 # across runs with several threads; MSE_TOLERANCE, the largest
 # mean squared error accepted instead of identical images (a device backend rounds
 # floating-point operations differently from the host).
+# Thread count: 4 rather than all cores, so that the tests exercise concurrency
+# without taking over the machine.
 if (NOT DEFINED NTHREADS)
-  set (NTHREADS 2)
+  set (NTHREADS 4)
 endif ()
 if (NOT DEFINED NEEDLES)
   set (NEEDLES "Kokkos trace closest hit rays;Kokkos trace shadow rays")

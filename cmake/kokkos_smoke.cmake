@@ -8,7 +8,10 @@
 # CPU thread pool.
 file (REMOVE ${IMAGE})
 set (ENV{KOKKOS_PRINT_CONFIGURATION} 1)
-execute_process (COMMAND ${PBRT} --kokkos --nthreads 2 --log-level verbose --outfile ${IMAGE} ${SCENE}
+# Thread count: 4 rather than all cores, so that the tests exercise concurrency
+# without taking over the machine.
+set (NTHREADS 4)
+execute_process (COMMAND ${PBRT} --kokkos --nthreads ${NTHREADS} --log-level verbose --outfile ${IMAGE} ${SCENE}
                  RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if (NOT result EQUAL 0)
   message (FATAL_ERROR "pbrt --kokkos exited with ${result}\n${out}\n${err}")

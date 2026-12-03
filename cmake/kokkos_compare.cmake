@@ -8,13 +8,16 @@ set (reference ${DIR}/compare_reference.exr)
 set (kokkos ${DIR}/compare_kokkos.exr)
 file (REMOVE ${reference} ${kokkos})
 
-execute_process (COMMAND ${PBRT} --wavefront --nthreads 2 --outfile ${reference} ${SCENE}
+# Thread count: 4 rather than all cores, so that the tests exercise concurrency
+# without taking over the machine.
+set (NTHREADS 4)
+execute_process (COMMAND ${PBRT} --wavefront --nthreads ${NTHREADS} --outfile ${reference} ${SCENE}
                  RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if (NOT result EQUAL 0)
   message (FATAL_ERROR "pbrt --wavefront exited with ${result}\n${out}\n${err}")
 endif ()
 
-execute_process (COMMAND ${PBRT} --kokkos --nthreads 2 --log-level verbose
+execute_process (COMMAND ${PBRT} --kokkos --nthreads ${NTHREADS} --log-level verbose
                          --outfile ${kokkos} ${SCENE}
                  RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if (NOT result EQUAL 0)
