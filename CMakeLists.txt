@@ -1191,6 +1191,31 @@ if (PBRT_USE_KOKKOS)
                 -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_test
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
   set_tests_properties (pbrt_kokkos_aggregate PROPERTIES TIMEOUT 300)
+  # Shadow rays through media: the --wavefront render of this scene is not reproducible
+  # across runs with several threads, so compare single-threaded.
+  add_test (NAME pbrt_kokkos_aggregate_media
+            COMMAND ${CMAKE_COMMAND}
+                ${PBRT_KOKKOS_AGGREGATE_TOLERANCE}
+                -DNTHREADS=1
+                "-DNEEDLES=Kokkos trace closest hit rays;Kokkos trace shadow Tr rays"
+                -DPBRT=$<TARGET_FILE:pbrt_exe>
+                -DIMGTOOL=$<TARGET_FILE:imgtool>
+                -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_aggregate_media.pbrt
+                -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_media_test
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
+  set_tests_properties (pbrt_kokkos_aggregate_media PROPERTIES TIMEOUT 300)
+
+  # Subsurface scattering: the random-hit query.
+  add_test (NAME pbrt_kokkos_aggregate_sss
+            COMMAND ${CMAKE_COMMAND}
+                ${PBRT_KOKKOS_AGGREGATE_TOLERANCE}
+                "-DNEEDLES=Kokkos trace closest hit rays;Kokkos trace random hit rays"
+                -DPBRT=$<TARGET_FILE:pbrt_exe>
+                -DIMGTOOL=$<TARGET_FILE:imgtool>
+                -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_aggregate_sss.pbrt
+                -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_sss_test
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
+  set_tests_properties (pbrt_kokkos_aggregate_sss PROPERTIES TIMEOUT 300)
 
   # Textures dispatched through tagged pointers (scale, mix, checkerboard) must render the
   # same as on the CPU; on a CUDA device they need the larger per-thread stack set in

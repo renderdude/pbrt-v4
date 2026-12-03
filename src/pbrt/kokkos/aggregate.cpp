@@ -185,6 +185,42 @@ struct TriangleHit {
     TriangleIntersection ti;
 };
 
+// Closest hit of _ray_ in (0, *tMax) over every triangle; updates *tMax.
+PBRT_CPU_GPU inline bool ClosestTriangleHit(const KokkosBVH &bvh,
+                                            const KokkosTriangleRecord *records,
+                                            const int *primRecord,
+                                            const int *primTriangle, const Ray &ray,
+                                            Float *tMax, TriangleHit *hit) {
+    return bvh.Traverse(ray, tMax, false, [&](int prim, Float *tMaxPtr) {
+        const KokkosTriangleRecord &rec = records[primRecord[prim]];
+        const int *v = &rec.mesh->vertexIndices[3 * primTriangle[prim]];
+        pstd::optional<TriangleIntersection> ti = IntersectTriangle(
+            ray, *tMaxPtr, rec.mesh->p[v[0]], rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
+        if (!ti)
+            return false;
+        *tMaxPtr = ti->t;
+        hit->record = primRecord[prim];
+        hit->triangle = primTriangle[prim];
+        hit->ti = *ti;
+        return true;
+    });
+}
+
+// The SurfaceInteraction for a hit, with the record's material, area light and
+// medium interface filled in as the OptiX closest-hit programs do.
+PBRT_CPU_GPU inline SurfaceInteraction TriangleHitInteraction(
+    const KokkosTriangleRecord *records, const TriangleHit &hit, const Ray &ray) {
+    const KokkosTriangleRecord &rec = records[hit.record];
+    SurfaceInteraction intr = Triangle::InteractionFromIntersection(
+        rec.mesh, hit.triangle, hit.ti, ray.time, -ray.d);
+    if (rec.mediumInterface && rec.mediumInterface->IsMediumTransition())
+        intr.mediumInterface = rec.mediumInterface;
+    intr.material = rec.material;
+    if (!rec.areaLights.empty())
+        intr.areaLight = rec.areaLights[hit.triangle];
+    return intr;
+}
+
 }  // namespace
 
 void KokkosAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
@@ -208,34 +244,14 @@ void KokkosAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
 
             TriangleHit hit;
             Float tMax = Infinity;
-            bvh.Traverse(ray, &tMax, false, [&](int prim, Float *tMaxPtr) {
-                const KokkosTriangleRecord &rec = records[primRecord[prim]];
-                const int *v = &rec.mesh->vertexIndices[3 * primTriangle[prim]];
-                pstd::optional<TriangleIntersection> ti =
-                    IntersectTriangle(ray, *tMaxPtr, rec.mesh->p[v[0]],
-                                      rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
-                if (!ti)
-                    return false;
-                *tMaxPtr = ti->t;
-                hit.record = primRecord[prim];
-                hit.triangle = primTriangle[prim];
-                hit.ti = *ti;
-                return true;
-            });
+            ClosestTriangleHit(bvh, records, primRecord, primTriangle, ray, &tMax, &hit);
 
             if (hit.record < 0) {
                 EnqueueWorkAfterMiss(r, mediumSampleQueue, escapedRayQueue);
                 return;
             }
 
-            const KokkosTriangleRecord &rec = records[hit.record];
-            SurfaceInteraction intr = Triangle::InteractionFromIntersection(
-                rec.mesh, hit.triangle, hit.ti, ray.time, -ray.d);
-            if (rec.mediumInterface && rec.mediumInterface->IsMediumTransition())
-                intr.mediumInterface = rec.mediumInterface;
-            intr.material = rec.material;
-            if (!rec.areaLights.empty())
-                intr.areaLight = rec.areaLights[hit.triangle];
+            SurfaceInteraction intr = TriangleHitInteraction(records, hit, ray);
 
             EnqueueWorkAfterIntersection(r, ray.medium, tMax, intr, mediumSampleQueue,
                                          nextRayQueue, hitAreaLightQueue,
@@ -274,12 +290,72 @@ void KokkosAggregate::IntersectShadow(int maxRays, ShadowRayQueue *shadowRayQueu
 
 void KokkosAggregate::IntersectShadowTr(int maxRays, ShadowRayQueue *shadowRayQueue,
                                         SOA<PixelSampleState> *pixelSampleState) const {
-    ErrorExit("The Kokkos aggregate does not yet support shadow rays through media.");
+    KokkosBVH bvh = this->bvh;
+    const KokkosTriangleRecord *records = this->records;
+    const int *primRecord = this->primRecord, *primTriangle = this->primTriangle;
+
+    KokkosParallelFor(
+        "Kokkos trace shadow Tr rays", maxRays, [=] PBRT_CPU_GPU(int index) {
+            if (index >= shadowRayQueue->Size())
+                return;
+            const ShadowRayWorkItem w = (*shadowRayQueue)[index];
+
+            // As in CPUAggregate: the last hit is kept so that the continuation ray
+            // can be spawned from it.
+            SurfaceInteraction intr;
+            TraceTransmittance(
+                w, pixelSampleState,
+                [&](Ray ray, Float tMax) -> TransmittanceTraceResult {
+                    TriangleHit hit;
+                    ClosestTriangleHit(bvh, records, primRecord, primTriangle, ray, &tMax,
+                                       &hit);
+                    if (hit.record < 0)
+                        return TransmittanceTraceResult{false, Point3f(), Material()};
+                    intr = TriangleHitInteraction(records, hit, ray);
+                    return TransmittanceTraceResult{true, intr.p(), intr.material};
+                },
+                [&](Point3f p) -> Ray { return intr.SpawnRayTo(p); });
+        });
 }
 
 void KokkosAggregate::IntersectOneRandom(
     int maxRays, SubsurfaceScatterQueue *subsurfaceScatterQueue) const {
-    ErrorExit("The Kokkos aggregate does not yet support subsurface scattering.");
+    KokkosBVH bvh = this->bvh;
+    const KokkosTriangleRecord *records = this->records;
+    const int *primRecord = this->primRecord, *primTriangle = this->primTriangle;
+
+    KokkosParallelFor(
+        "Kokkos trace random hit rays", maxRays, [=] PBRT_CPU_GPU(int index) {
+            if (index >= subsurfaceScatterQueue->Size())
+                return;
+            const SubsurfaceScatterWorkItem &w = (*subsurfaceScatterQueue)[index];
+            uint64_t seed = Hash(w.p0, w.p1);
+
+            // As in CPUAggregate::IntersectOneRandom().
+            WeightedReservoirSampler<SubsurfaceInteraction> wrs(seed);
+            Interaction base(w.p0, 0.f /* FIXME time */, Medium());
+            while (true) {
+                Ray r = base.SpawnRayTo(w.p1);
+                if (r.d == Vector3f(0, 0, 0))
+                    break;
+                TriangleHit hit;
+                Float tMax = 1;
+                ClosestTriangleHit(bvh, records, primRecord, primTriangle, r, &tMax,
+                                   &hit);
+                if (hit.record < 0)
+                    break;
+                SurfaceInteraction intr = TriangleHitInteraction(records, hit, r);
+                base = intr;
+                if (intr.material == w.material)
+                    wrs.Add(SubsurfaceInteraction(intr), 1.f);
+            }
+
+            if (wrs.HasSample()) {
+                subsurfaceScatterQueue->reservoirPDF[index] = wrs.SampleProbability();
+                subsurfaceScatterQueue->ssi[index] = wrs.GetSample();
+            } else
+                subsurfaceScatterQueue->reservoirPDF[index] = 0;
+        });
 }
 
 }  // namespace pbrt
