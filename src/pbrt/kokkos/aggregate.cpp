@@ -55,6 +55,33 @@ MediumInterface *GetMediumInterface(const ShapeSceneEntity &shape,
                                              getMedium(shape.outsideMedium));
 }
 
+// Counterpart of getAlphaTexture() in gpu/optix/aggregate.cpp. Where that one warns
+// and ignores a texture that BasicTextureEvaluator cannot evaluate, this one stops:
+// silently rendering a cut-out surface as opaque would make the images differ.
+FloatTexture GetAlphaTexture(const ShapeSceneEntity &shape,
+                             const std::map<std::string, FloatTexture> &floatTextures,
+                             Allocator alloc) {
+    FloatTexture alphaTexture;
+    std::string alphaTexName = shape.parameters.GetTexture("alpha");
+    if (alphaTexName.empty()) {
+        if (Float alpha = shape.parameters.GetOneFloat("alpha", 1.f); alpha < 1.f)
+            alphaTexture = alloc.new_object<FloatConstantTexture>(alpha);
+        else
+            return nullptr;
+    } else {
+        auto iter = floatTextures.find(alphaTexName);
+        if (iter == floatTextures.end())
+            ErrorExit(&shape.loc, "%s: alpha texture not defined.", alphaTexName);
+        alphaTexture = iter->second;
+    }
+    if (!BasicTextureEvaluator().CanEvaluate({alphaTexture}, {}))
+        ErrorExit(&shape.loc,
+                  "%s: alpha texture is too complex for the Kokkos aggregate "
+                  "(BasicTextureEvaluator cannot evaluate it).",
+                  alphaTexName);
+    return alphaTexture;
+}
+
 TriangleMesh *CreateTriangleMesh(const ShapeSceneEntity &shape, Allocator alloc) {
     if (shape.name == "trianglemesh")
         return Triangle::CreateMesh(shape.renderFromObject, shape.reverseOrientation,
@@ -118,18 +145,14 @@ KokkosAggregate::KokkosAggregate(
                       "%s: shape is not yet supported by the Kokkos aggregate "
                       "(triangle meshes only).",
                       shape.name);
-        if (!shape.parameters.GetTexture("alpha").empty() ||
-            shape.parameters.GetOneFloat("alpha", 1.f) < 1.f)
-            ErrorExit(&shape.loc, "%s: alpha is not yet supported by the Kokkos "
-                                  "aggregate.",
-                      shape.name);
-
         TriangleMesh *mesh = CreateTriangleMesh(shape, alloc);
         CHECK(mesh != nullptr);
+        FloatTexture alphaTexture = GetAlphaTexture(shape, textures.floatTextures, alloc);
         shape.parameters.ReportUnused();
 
         KokkosTriangleRecord rec;
         rec.mesh = mesh;
+        rec.alphaTexture = alphaTexture;
         rec.material = GetMaterial(shape, namedMaterials, materials);
         rec.areaLights = {};
         if (shape.lightIndex != -1) {
@@ -185,6 +208,28 @@ struct TriangleHit {
     TriangleIntersection ti;
 };
 
+// Intersect _ray_ with one triangle, then apply the record's alpha texture. This is
+// the stochastic test of GeometricPrimitive::Intersect(), with the same random
+// number; a hit it rejects is skipped, and the traversal goes on with the same ray.
+PBRT_CPU_GPU inline pstd::optional<TriangleIntersection> IntersectTriangleWithAlpha(
+    const KokkosTriangleRecord &rec, int triangle, const Ray &ray, Float tMax) {
+    const int *v = &rec.mesh->vertexIndices[3 * triangle];
+    pstd::optional<TriangleIntersection> ti = IntersectTriangle(
+        ray, tMax, rec.mesh->p[v[0]], rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
+    if (!ti || !rec.alphaTexture)
+        return ti;
+
+    SurfaceInteraction intr =
+        Triangle::InteractionFromIntersection(rec.mesh, triangle, *ti, ray.time, -ray.d);
+    Float a = BasicTextureEvaluator()(rec.alphaTexture, intr);
+    if (a >= 1)
+        return ti;
+    Float u = (a <= 0) ? 1.f : HashFloat(ray.o, ray.d, ti->t);
+    if (u > a)
+        return {};
+    return ti;
+}
+
 // Closest hit of _ray_ in (0, *tMax) over every triangle; updates *tMax.
 PBRT_CPU_GPU inline bool ClosestTriangleHit(const KokkosBVH &bvh,
                                             const KokkosTriangleRecord *records,
@@ -192,10 +237,8 @@ PBRT_CPU_GPU inline bool ClosestTriangleHit(const KokkosBVH &bvh,
                                             const int *primTriangle, const Ray &ray,
                                             Float *tMax, TriangleHit *hit) {
     return bvh.Traverse(ray, tMax, false, [&](int prim, Float *tMaxPtr) {
-        const KokkosTriangleRecord &rec = records[primRecord[prim]];
-        const int *v = &rec.mesh->vertexIndices[3 * primTriangle[prim]];
-        pstd::optional<TriangleIntersection> ti = IntersectTriangle(
-            ray, *tMaxPtr, rec.mesh->p[v[0]], rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
+        pstd::optional<TriangleIntersection> ti = IntersectTriangleWithAlpha(
+            records[primRecord[prim]], primTriangle[prim], ray, *tMaxPtr);
         if (!ti)
             return false;
         *tMaxPtr = ti->t;
@@ -274,11 +317,8 @@ void KokkosAggregate::IntersectShadow(int maxRays, ShadowRayQueue *shadowRayQueu
 
             Float tMax = w.tMax;
             bool hit = bvh.Traverse(w.ray, &tMax, true, [&](int prim, Float *tMaxPtr) {
-                const KokkosTriangleRecord &rec = records[primRecord[prim]];
-                const int *v = &rec.mesh->vertexIndices[3 * primTriangle[prim]];
-                pstd::optional<TriangleIntersection> ti =
-                    IntersectTriangle(w.ray, *tMaxPtr, rec.mesh->p[v[0]],
-                                      rec.mesh->p[v[1]], rec.mesh->p[v[2]]);
+                pstd::optional<TriangleIntersection> ti = IntersectTriangleWithAlpha(
+                    records[primRecord[prim]], primTriangle[prim], w.ray, *tMaxPtr);
                 if (!ti)
                     return false;
                 *tMaxPtr = ti->t;

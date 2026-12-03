@@ -1219,6 +1219,17 @@ if (PBRT_USE_KOKKOS)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
   set_tests_properties (pbrt_kokkos_aggregate_media PROPERTIES TIMEOUT 300)
 
+  # Alpha: an image cut-out and a constant alpha of 0.5.
+  add_test (NAME pbrt_kokkos_aggregate_alpha
+            COMMAND ${CMAKE_COMMAND}
+                ${PBRT_KOKKOS_AGGREGATE_TOLERANCE}
+                -DPBRT=$<TARGET_FILE:pbrt_exe>
+                -DIMGTOOL=$<TARGET_FILE:imgtool>
+                -DSCENE=${CMAKE_CURRENT_SOURCE_DIR}/src/pbrt/tests/kokkos_aggregate_alpha.pbrt
+                -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_alpha_test
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
+  set_tests_properties (pbrt_kokkos_aggregate_alpha PROPERTIES TIMEOUT 300)
+
   # Subsurface scattering: the random-hit query.
   add_test (NAME pbrt_kokkos_aggregate_sss
             COMMAND ${CMAKE_COMMAND}
