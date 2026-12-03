@@ -136,6 +136,8 @@ if (OPENEXR_FOUND)
   message (STATUS "Found OpenEXR version ${OPENEXR_VERSION}")
 else ()
   message (STATUS "OpenEXR not found; building it from scratch.")
+  set (OPENEXR_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  set (OPENEXR_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   add_subdirectory (src/ext/openexr)
   set_property (TARGET IlmThread Iex OpenEXR
                 PROPERTY FOLDER "ext/OpenEXR")
@@ -176,6 +178,7 @@ add_library (pbrt_warnings INTERFACE)
 target_compile_options (
     pbrt_warnings
     INTERFACE
+        "$<$<CXX_COMPILER_ID:MSVC>:$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler >/Zc:preprocessor>"
         "$<$<CXX_COMPILER_ID:MSVC>:$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler >/wd4244>" # int -> float conversion
         "$<$<CXX_COMPILER_ID:MSVC>:$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler >/wd4267>" # size_t -> int conversion
         "$<$<CXX_COMPILER_ID:MSVC>:$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler >/wd4305>" # double constant assigned to float
@@ -267,6 +270,7 @@ of CUDA installed, please update your PATH.")
         target_compile_options (
             cuda_build_configuration
             INTERFACE
+                "$<$<CXX_COMPILER_ID:MSVC>:$<$<COMPILE_LANGUAGE:CUDA>:--forward-slash-prefix-opts>>"
                 "$<$<COMPILE_LANGUAGE:CUDA>:--std=c++${CMAKE_CXX_STANDARD};--use_fast_math;--expt-relaxed-constexpr;--extended-lambda;--forward-unknown-to-host-compiler>"
                 # The "$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>" part is to not add debugging symbols when generating PTX files for OptiX; see https://github.com/mmp/pbrt-v4/issues/69#issuecomment-715499748.
                 "$<$<COMPILE_LANGUAGE:CUDA>:$<IF:$<AND:$<CONFIG:Debug>,$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>>,-G;-g,-lineinfo;-maxrregcount;128>>"
@@ -684,6 +688,16 @@ SET (PBRT_UTIL_SOURCE
   src/pbrt/util/transform.cpp
   src/pbrt/util/vecmath.cpp
 )
+
+# A warning about a deprecated function in C++17 but the solution will only be
+# in C++26.
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        src/pbrt/util/string.cpp
+        PROPERTIES
+        COMPILE_FLAGS "-Wno-deprecated-declarations"
+    )
+endif()
 
 SET (PBRT_UTIL_SOURCE_HEADERS
   src/pbrt/util/args.h
@@ -1117,6 +1131,7 @@ set_property (TARGET cyhair2pbrt PROPERTY FOLDER "cmd")
 
 set (PBRT_TEST_SOURCE
   src/pbrt/bsdfs_test.cpp
+  src/pbrt/film_test.cpp
   src/pbrt/filters_test.cpp
   src/pbrt/lights_test.cpp
   src/pbrt/lightsamplers_test.cpp
