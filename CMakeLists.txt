@@ -1192,12 +1192,10 @@ if (PBRT_USE_KOKKOS)
                 -DDIR=${CMAKE_CURRENT_BINARY_DIR}/kokkos_aggregate_test
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/kokkos_aggregate.cmake)
   set_tests_properties (pbrt_kokkos_aggregate PROPERTIES TIMEOUT 300)
-  # Shadow rays through media: the --wavefront render of this scene is not reproducible
-  # across runs with several threads, so compare single-threaded.
+  # Shadow rays through media.
   add_test (NAME pbrt_kokkos_aggregate_media
             COMMAND ${CMAKE_COMMAND}
                 ${PBRT_KOKKOS_AGGREGATE_TOLERANCE}
-                -DNTHREADS=1
                 "-DNEEDLES=Kokkos trace closest hit rays;Kokkos trace shadow Tr rays"
                 -DPBRT=$<TARGET_FILE:pbrt_exe>
                 -DIMGTOOL=$<TARGET_FILE:imgtool>
